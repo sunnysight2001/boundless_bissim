@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOUNDLESS – Facilitator console</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="login-view" class="center-wrap hidden">
+  <form class="login" id="lf">
+    <h1>BOUNDLESS</h1>
+    <div class="tag">FACILITATOR CONSOLE</div>
+    <label for="pw">Admin password</label>
+    <input id="pw" type="password" required>
+    <div class="err" id="lerr"></div>
+    <button class="primary" style="width:100%;padding:11px">Sign in</button>
+    <p class="hint" style="margin-top:14px"><a href="/">Player login</a></p>
+  </form>
+</div>
+<div id="app-view" class="hidden">
+  <div class="topbar">
+    <div class="brand">BOUNDLESS <b>·</b> Facilitator</div>
+    <span class="pill" id="tb-status"></span>
+    <span class="pill countdown" id="tb-deadline"></span>
+    <div class="spacer"></div>
+    <button class="small" id="logout">Log out</button>
+  </div>
+  <div class="tabs">
+    <button data-tab="control">Game control</button>
+    <button data-tab="teams">Teams & passkeys</button>
+    <button data-tab="submissions">Submissions</button>
+    <button data-tab="reports">Reports & ratings</button>
+    <button data-tab="leaderboard">Leaderboard</button>
+    <button data-tab="settings">Settings & export</button>
+  </div>
+  <main>
+    <section data-panel="control" id="a-control"></section>
+    <section data-panel="teams" id="a-teams"></section>
+    <section data-panel="submissions" id="a-submissions"></section>
+    <section data-panel="reports" id="a-reports"></section>
+    <section data-panel="leaderboard" id="a-leaderboard"></section>
+    <section data-panel="settings" id="a-settings"></section>
+  </main>
+</div>
+<script src="/common.js"></script>
+<script src="/report-view.js"></script>
+<script src="/admin.js"></script>
+</body>
+</html>

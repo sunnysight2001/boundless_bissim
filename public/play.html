@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOUNDLESS – Team</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="topbar">
+  <div class="brand">BOUNDLESS <b>·</b> Cacao Nation</div>
+  <span class="pill" id="tb-team"></span>
+  <span class="pill" id="tb-round"></span>
+  <span class="pill countdown" id="tb-deadline"></span>
+  <div class="spacer"></div>
+  <span id="tb-member" class="muted" style="color:#e9d9c7"></span>
+  <button class="small" id="logout">Log out</button>
+</div>
+<div class="tabs">
+  <button data-tab="overview">Overview</button>
+  <button data-tab="decide">Make my proposal</button>
+  <button data-tab="team">Team decision</button>
+  <button data-tab="reports">Reports</button>
+  <button data-tab="dossier">Territory dossier</button>
+  <button data-tab="rules">How it works</button>
+</div>
+<main>
+  <section data-panel="overview" id="p-overview"></section>
+  <section data-panel="decide" id="p-decide"></section>
+  <section data-panel="team" id="p-team"></section>
+  <section data-panel="reports" id="p-reports"></section>
+  <section data-panel="dossier" id="p-dossier"></section>
+  <section data-panel="rules" id="p-rules"></section>
+</main>
+<script src="/common.js"></script>
+<script src="/report-view.js"></script>
+<script src="/play.js"></script>
+</body>
+</html>
