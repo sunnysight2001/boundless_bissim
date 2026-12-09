@@ -2,6 +2,7 @@
 // kinds: quarter (team report), film (team year), room (whole-room quarter report), roomfilm (whole-room year).
 const qs = new URLSearchParams(location.search);
 const KIND = qs.get('kind') || 'quarter', Q = Number(qs.get('q') || 0), TEAM = qs.get('team') || '';
+let capTimers = [];
 let SCENES = [], idx = -1, playing = false, audio = new Audio(), timer = null, captions = true, META = null, recorder = null;
 
 const stage = $('#stage'), sceneEl = $('#scene'), cap = $('#cap');
@@ -155,21 +156,34 @@ function show(i) {
   idx = Math.max(0, i);
   const sc = SCENES[idx];
   sceneEl.replaceChildren(); const el = h('div', { class: 'scene' }); sceneEl.append(el); sc.build(el);
-  cap.textContent = sc.text || ''; cap.classList.toggle('off', !captions || !sc.text);
+  capTimers.forEach(clearTimeout); capTimers = [];
+  const chunks = capChunks(sc.text || '');
+  cap.textContent = chunks[0] || ''; cap.classList.toggle('off', !captions || !sc.text);
   $$('#prog i b').forEach((b, k) => { b.style.transition = 'none'; b.style.width = k < idx ? '100%' : '0'; });
   if (!playing) return;
   const bar = $$('#prog i b')[idx];
   const next = () => { timer = setTimeout(() => show(idx + 1), 900); };
-  const animate = ms => { requestAnimationFrame(() => { bar.style.transition = `width ${ms}ms linear`; bar.style.width = '100%'; }); };
+  const animate = ms => {
+    requestAnimationFrame(() => { bar.style.transition = `width ${ms}ms linear`; bar.style.width = '100%'; });
+    // Long narration: show it a sentence or two at a time, paced by length, so the caption never covers the scene.
+    const total = chunks.reduce((a, c) => a + c.length, 0) || 1; let at = 0;
+    chunks.forEach((c, k) => { if (k) capTimers.push(setTimeout(() => { cap.textContent = c; }, at * ms / total)); at += c.length; });
+  };
   if (sc.clip) {
     audio = new Audio(sc.clip); audio.onended = next;
     audio.onloadedmetadata = () => animate(audio.duration * 1000);
     audio.play().catch(() => { const ms = readTime(sc.text); animate(ms); timer = setTimeout(() => show(idx + 1), ms); });
   } else { const ms = readTime(sc.text); animate(ms); timer = setTimeout(() => show(idx + 1), ms); }
 }
+// Split text into caption-sized pieces of whole sentences (about two lines each).
+function capChunks(t) {
+  const sents = t.match(/[\s\S]*?[.!?]+["”’)]*(?=\s|$)\s*|[\s\S]+$/g) || [t]; const out = []; let cur = '';
+  sents.forEach(x => { if (cur && (cur + x).length > 150) { out.push(cur.trim()); cur = ''; } cur += x; });
+  if (cur.trim()) out.push(cur.trim()); return out;
+}
 const readTime = t => Math.max(6000, (t || '').split(/\s+/).length / 2.5 * 1000);
 function play() { playing = true; $('#pp').textContent = '⏸'; $('#start').classList.add('hidden'); if (idx < 0 || idx >= SCENES.length) show(0); else show(idx); }
-function pause() { playing = false; $('#pp').textContent = '▶'; clearTimeout(timer); audio.pause(); }
+function pause() { capTimers.forEach(clearTimeout); playing = false; $('#pp').textContent = '▶'; clearTimeout(timer); audio.pause(); }
 function finish() { if (recorder && recorder.state === 'recording') setTimeout(() => recorder.stop(), 1200); }
 $('#go').onclick = play; $('#pp').onclick = () => (playing ? pause() : play());
 $('#next').onclick = () => show(idx + 1); $('#prev').onclick = () => show(idx - 1);
