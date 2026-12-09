@@ -35,6 +35,8 @@ function nextAction() {
     const btns = [h('p', {}, `${locked} of ${S.teams.length} teams locked. Teams that do not lock get their latest proposal (or last quarter's plan).`)];
     if (q >= 2) btns.push(act('⏸ Close decisions and open the mid-quarter pulse', () => api('POST', '/api/admin/quarter/pulse')), act('Skip the pulse and resolve', () => confirm('Resolve without a pulse?') && api('POST', '/api/admin/quarter/resolve', { skipPulse: true }), 'ghost'));
     else btns.push(act('✓ Close decisions and resolve Q1', () => confirm('Close decisions and calculate results?') && api('POST', '/api/admin/quarter/resolve', {})));
+    btns.push(h('div', { class: 'rm' }, h('b', {}, '📣 Play the Regional Manager. '), 'Ask locked teams for more: accepting raises their target and unlocks a bigger coin budget; pushing back needs a reason.',
+      h('div', { class: 'row', style: { marginTop: '6px' } }, act('Challenge every locked team: +5 points', async () => { const r = await api('POST', '/api/admin/challenge-all', { plus: 5 }); toast(`${r.count} teams challenged`); }, 'ghost small'))));
     btns.push(h('div', { class: 'row', style: { marginTop: '8px' } }, minutes(), act('Set timer', () => api('POST', '/api/admin/deadline', { minutes: Number($('#mins').value) || 0 }), 'ghost small')));
     return btns;
   }
@@ -56,16 +58,27 @@ const minutes = () => h('span', { class: 'row small' }, 'Timer (min)', h('input'
 function viewGame(m) {
   m.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, S.quarter ? `Quarter ${S.quarter} – ${PHASE[S.phase]}` : 'Ready to start'), S.deadline ? h('span', { class: 'pill gold' }, `Timer ends ${new Date(S.deadline).toLocaleTimeString()}`) : null), nextAction()));
   m.append(h('div', { class: 'card', style: { marginTop: '14px', overflowX: 'auto' } }, h('h3', {}, 'Teams'),
-    h('table', { class: 't' }, h('tr', {}, ['Team', 'Town', 'Members', 'Status', 'Target', 'Big idea (AI judgement)', ''].map(x => h('th', {}, x))),
+    h('table', { class: 't' }, h('tr', {}, ['Team', 'Town', 'Members', 'Status', 'Target', 'Big idea (AI judgement)'].map(x => h('th', {}, x))),
       S.teams.map(t => h('tr', {},
         h('td', {}, h('b', {}, t.name), t.revoked ? h('span', { class: 'pill bad' }, 'revoked') : null), h('td', {}, t.town), h('td', { class: 'small' }, t.members.map(x => x.name).join(', ') || '—'),
         h('td', {}, t.locked ? h('span', { class: 'pill good' }, `🔒 ${t.fallback ? 'auto' : t.locked.by}`) : h('span', { class: 'pill' }, `${t.proposals} proposals`), S.phase === 'pulse' ? h('div', { class: 'tiny' }, t.pulse ? (t.pulse.change ? 'adjusted' : 'kept plan') : 'pulse pending') : null),
-        h('td', {}, t.locked ? spct(t.locked.decision.target / 100) : '—'),
+        h('td', {}, t.locked ? spct(t.locked.decision.target / 100) : '—', challengeCell(t)),
         h('td', { class: 'small', style: { maxWidth: '360px' } }, t.locked ? ideaCell(t) : '—'),
-        h('td', {}, S.history ? null : null))))));
+        )))));
   if (S.leaderboard.some(r => r.score != null)) m.append(h('div', { class: 'card', style: { marginTop: '14px' } }, h('div', { class: 'row' }, h('h3', { class: 'grow' }, 'Leaderboard (year so far)'),
     h('label', { class: 'row small' }, h('input', { type: 'checkbox', checked: S.settings.showLeaderboard, style: { width: 'auto' }, onchange: async e => { await api('POST', '/api/admin/leaderboard', { show: e.target.checked }); toast(e.target.checked ? 'Teams can see the leaderboard' : 'Leaderboard hidden'); } }), 'Show to teams')),
-    hbars(S.leaderboard.filter(r => r.score != null).map((r, i) => ({ label: r.team, value: r.score, color: SERIES[S.teams.findIndex(t => t.id === r.id) % 6], note: `${r.town}, ${r.pctPar}% of par` })), { max: 100, fmt: v => v.toFixed(1) })));
+    h('button', { class: 'gold small', onclick: () => window.open('/show.html?kind=race', '_blank') }, '▶ Show the race on the big screen'),
+    h('div', { class: 'grid two-col', style: { marginTop: '10px' } },
+      hbars(S.leaderboard.filter(r => r.score != null).map(r => ({ label: r.team, value: r.score, color: teamColor(r), note: `${r.town}, ${r.pctPar}% of par, ${r.targetsKept} of ${r.quarters} targets kept` })), { max: 100, fmt: v => v.toFixed(1) }),
+      roadTo2X(S.leaderboard.filter(r => r.score != null)))));
+}
+function challengeCell(t) {
+  const c = t.challenge;
+  if (c) return h('div', { class: 'tiny', style: { marginTop: '4px', maxWidth: '200px' } }, `📣 asked +${c.ask}%: `,
+    h('b', {}, { open: 'waiting', accepted: 'accepted ✓', declined: 'pushed back' }[c.status]), c.reason ? h('div', { class: 'muted' }, `“${c.reason}”`) : null);
+  if (S.phase !== 'decide' || !t.locked || t.locked.decision.target >= 40) return null;
+  const inp = h('input', { type: 'number', min: t.locked.decision.target + 1, max: 40, value: Math.min(40, t.locked.decision.target + 5), style: { width: '64px', padding: '4px' }, onfocus: () => { editing = true; } });
+  return h('div', { class: 'row', style: { marginTop: '4px', gap: '4px' } }, inp, h('button', { class: 'ghost small', onclick: async () => { try { await api('POST', `/api/admin/challenge/${t.id}`, { ask: Number(inp.value) }); editing = false; toast(`${t.name} challenged to +${inp.value}%`); await load(); } catch (e) { toast(e.message, true); } } }, '📣 Challenge'));
 }
 function ideaCell(t) {
   const d = t.locked.decision, i = t.idea || {};

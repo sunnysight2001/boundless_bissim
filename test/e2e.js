@@ -7,6 +7,7 @@ delete process.env.ANTHROPIC_API_KEY; delete process.env.SARVAM_API_KEY;
 const { app } = require('../server');
 const { smartPlan } = require('./bots-lib');
 const E = require('../src/engine');
+const C = require('../src/config');
 
 const assert = (c, m) => { if (!c) throw new Error('FAILED: ' + m); };
 let base;
@@ -58,6 +59,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         assert(bad.status === 400 && /115/.test(bad.data.error), 'coins must total the budget the target earns');
         const lock = await p.a('POST', '/api/lock', { decision: plan });
         assert(lock.data.ok, `lock Q${q}: ${lock.data.error}`);
+        // Q3: the Regional Manager challenges. Team 0 accepts (bigger target, bigger budget, re-lock); team 2 pushes back.
+        if (q === 3 && (i === 0 || i === 2)) {
+          assert((await admin('POST', `/api/admin/challenge/${p.t.id}`, { ask: 25 })).data.ok, 'challenge sent');
+          const seen = (await p.a('GET', '/api/me')).data.challenge;
+          assert(seen && seen.status === 'open' && seen.ask === 25, 'team sees the challenge');
+          if (i === 0) {
+            const acc = await p.a('POST', '/api/challenge', { accept: true });
+            assert(acc.data.ok && !(await p.a('GET', '/api/me')).data.locked, 'accepting unlocks the plan');
+            const big = smartPlan(town, state, q, { target: 25 }); big.idea = plan.idea;
+            assert(Object.values(big.coins).reduce((x, y) => x + y, 0) === C.coinBudget(25), 'bigger budget');
+            assert((await p.a('POST', '/api/lock', { decision: big })).data.ok, 're-lock with the bigger budget');
+          } else {
+            assert((await p.a('POST', '/api/challenge', { accept: false, reason: 'no' })).status === 400, 'push back needs a reason');
+            assert((await p.a('POST', '/api/challenge', { accept: false, reason: 'Our two prospects need one more quarter before they sign.' })).data.ok, 'push back with a reason');
+          }
+        }
       }
       if (q >= 2) {
         assert((await admin('POST', '/api/admin/quarter/resolve', {})).status === 400, 'pulse required before resolve');

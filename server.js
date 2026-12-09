@@ -90,7 +90,7 @@ function teamView(team, forAdmin = false) {
     flash: g.phase === 'pulse' && q >= 2 ? publicCard({ ...C.FLASH_NEWS[q], scope: 'flash' }) : null,
     proposals: cur ? cur.proposals.map(p => ({ by: p.by, at: p.at, decision: p.decision })) : [],
     locked: cur && cur.locked ? { by: cur.locked.by, at: cur.locked.at, decision: cur.locked.decision } : null,
-    pulse: cur && cur.pulse ? cur.pulse : null, preview,
+    pulse: cur && cur.pulse ? cur.pulse : null, preview, challenge: cur && cur.challenge ? cur.challenge : null,
     reports: team.history.filter(h => (team.quarters[h.q].report || {}).status === 'published').map(h => ({ q: h.q, headline: team.quarters[h.q].report.headline, score: h.score.total })),
     film: team.film && team.film.status === 'published' ? { headline: team.film.headline } : null,
     profileReady: !!(team.film && team.film.status === 'published'),
@@ -100,9 +100,20 @@ function teamView(team, forAdmin = false) {
 }
 
 function leaderboard() {
-  return game().teams.filter(t => !t.revoked).map(t => {
-    const H = t.history;
-    return { id: t.id, team: t.name, town: townOf(t).name, quarters: H.length, pctPar: H.length ? Math.round(100 * H.reduce((s, h) => s + h.score.pctPar, 0) / H.length) : null, score: H.length ? Math.round(H.reduce((s, h) => s + h.score.total, 0) / H.length * 10) / 10 : null, last: H.length ? H[H.length - 1].score.total : null };
+  const teams = game().teams.filter(t => !t.revoked);
+  return teams.map((t, idx) => {
+    const H = t.history, start = E.initialState(townOf(t)).lastSales;
+    const nowSales = H.length ? H[H.length - 1].result.sales : start;
+    return {
+      id: t.id, idx, team: t.name, town: townOf(t).name, quarters: H.length,
+      pctPar: H.length ? Math.round(100 * H.reduce((s, h) => s + h.score.pctPar, 0) / H.length) : null,
+      score: H.length ? Math.round(H.reduce((s, h) => s + h.score.total, 0) / H.length * 10) / 10 : null,
+      last: H.length ? H[H.length - 1].score.total : null,
+      // the race: year-so-far score after each quarter, and sales against the 2X goal
+      trail: H.map((h, i) => ({ q: h.q, score: Math.round(H.slice(0, i + 1).reduce((s, x) => s + x.score.total, 0) / (i + 1) * 10) / 10, sales: h.result.sales })),
+      startSales: start, sales: nowSales, x: Math.round(nowSales / start * 100) / 100, twoX: nowSales >= C.TWO_X * start,
+      targetsKept: H.filter(h => h.score.actualGrowth >= h.score.targetGrowth).length,
+    };
   }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
 }
 
@@ -171,6 +182,27 @@ app.post('/api/unlock', requireTeam, wrap(async (req, res) => {
   const g = game(); const cur = tq(req.team, g.quarter);
   if (g.phase !== 'decide') throw new Error('Decisions are closed right now.');
   cur.locked = null; cur.idea = null; store.audit(`${req.team.name}/${req.member}`, 'unlock', `Q${g.quarter}`); store.save(); res.json({ ok: true });
+}));
+
+// The Regional Manager challenge: the facilitator asks a locked team for a bigger target.
+// Accept → the target rises, the bigger budget unlocks and the team re-plans its coins and locks again.
+// Push back → the team keeps its plan but must give a reason the RM can read.
+app.post('/api/challenge', requireTeam, wrap(async (req, res) => {
+  const g = game(); const cur = tq(req.team, g.quarter);
+  if (g.phase !== 'decide') throw new Error('Decisions are closed right now.');
+  const ch = cur.challenge; if (!ch || ch.status !== 'open') throw new Error('There is no open challenge.');
+  ch.by = req.member; ch.answeredAt = new Date().toISOString();
+  if (req.body.accept) {
+    ch.status = 'accepted';
+    const base = cur.locked ? cur.locked.decision : (cur.proposals.slice(-1)[0] || {}).decision;
+    if (base) { cur.proposals = cur.proposals.filter(p => p.by !== req.member); cur.proposals.push({ by: req.member, at: ch.answeredAt, decision: { ...base, target: ch.ask } }); }
+    cur.locked = null; cur.idea = null;
+  } else {
+    const reason = String(req.body.reason || '').trim().slice(0, 300);
+    if (reason.length < 10) throw new Error('Tell your manager why, in a sentence.');
+    ch.status = 'declined'; ch.reason = reason;
+  }
+  store.audit(`${req.team.name}/${req.member}`, `challenge ${ch.status}`, `Q${g.quarter} +${ch.ask}%`); store.save(); res.json({ ok: true, ask: ch.ask });
 }));
 
 app.post('/api/pulse', requireTeam, wrap(async (req, res) => {
@@ -252,7 +284,7 @@ app.get('/api/admin/state', requireAdmin, (req, res) => {
       return {
         id: t.id, name: t.name, passkey: t.passkey, townId: t.townId, town: townOf(t).name, revoked: !!t.revoked, members: t.members,
         proposals: cur ? cur.proposals.length : 0, locked: cur && cur.locked ? { by: cur.locked.by, at: cur.locked.at, decision: cur.locked.decision } : null,
-        idea: cur ? cur.idea : null, pulse: cur ? cur.pulse : null, fallback: cur ? !!cur.fallback : false,
+        idea: cur ? cur.idea : null, pulse: cur ? cur.pulse : null, fallback: cur ? !!cur.fallback : false, challenge: cur ? cur.challenge || null : null,
         reports: Object.fromEntries(Object.entries(t.quarters).filter(([, v]) => v.report).map(([k, v]) => [k, { status: v.report.status, headline: v.report.headline, scenes: v.report.scenes, clips: v.report.clips, source: v.report.source, voiceError: v.report.voiceError, aiError: v.report.error }])),
         history: t.history.map(h => ({ q: h.q, score: h.score, sales: h.result.sales, profit: h.result.profit })),
         film: t.film ? { status: t.film.status, headline: t.film.headline, scenes: t.film.scenes, clips: t.film.clips, profile: t.film.profile, source: t.film.source, voiceError: t.film.voiceError } : null,
@@ -337,6 +369,25 @@ function lockMissing(q) {
   }
 }
 
+app.post('/api/admin/challenge/:teamId', requireAdmin, wrap(async (req, res) => {
+  const g = game(); if (g.phase !== 'decide') throw new Error('Challenges happen while teams are deciding.');
+  const t = g.teams.find(x => x.id === req.params.teamId); if (!t) throw new Error('Team not found.');
+  const cur = tq(t, g.quarter); if (!cur.locked) throw new Error('Challenge a team after it has locked.');
+  const now = cur.locked.decision.target, ask = Math.max(now + 1, Math.min(40, Math.round(Number(req.body.ask) || now + 5)));
+  if (ask > 40) throw new Error('This team is already at the maximum target.');
+  cur.challenge = { ask, from: now, note: String(req.body.note || '').slice(0, 200), status: 'open', at: new Date().toISOString() };
+  store.audit('admin', 'challenge', `${t.name} +${now}% → +${ask}%`); store.save(); res.json({ ok: true, ask });
+}));
+app.post('/api/admin/challenge-all', requireAdmin, wrap(async (req, res) => {
+  const g = game(); if (g.phase !== 'decide') throw new Error('Challenges happen while teams are deciding.');
+  const plus = Math.max(1, Math.min(20, Number(req.body.plus) || 5)); let n = 0;
+  for (const t of g.teams.filter(x => !x.revoked)) {
+    const cur = tq(t, g.quarter); if (!cur.locked || cur.challenge || cur.locked.decision.target >= 40) continue;
+    const now = cur.locked.decision.target; cur.challenge = { ask: Math.min(40, now + plus), from: now, note: '', status: 'open', at: new Date().toISOString() }; n++;
+  }
+  store.audit('admin', 'challenge all', `+${plus} points, ${n} teams`); store.save(); res.json({ ok: true, count: n });
+}));
+
 app.post('/api/admin/quarter/pulse', requireAdmin, wrap(async (req, res) => {
   const g = game();
   if (g.phase !== 'decide') throw new Error('Open the pulse while decisions are in.');
@@ -375,7 +426,7 @@ app.post('/api/admin/quarter/resolve', requireAdmin, wrap(async (req, res) => {
     const score = E.score(t.townId, result, finalDecision, start.lastSales);
     const prospectsAtStart = Object.entries(start.customers).filter(([, s]) => s.status === 'prospect').map(([id]) => id);
     t.history = t.history.filter(h => h.q !== q);
-    t.history.push({ q, decision: finalDecision, result, score, idea, prospectsAtStart });
+    t.history.push({ q, decision: finalDecision, result, score, idea, prospectsAtStart, challenge: cur.challenge || null });
     t.state = state;
     cur.report = { status: 'drafting' };
   }

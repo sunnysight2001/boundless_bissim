@@ -246,6 +246,26 @@ function roomFilmScenes(d) {
   ];
 }
 
+// ----------------------------------------------------------------------------- the race (big screen, after any quarter)
+function raceScenes(rows, q) {
+  const live = rows.filter(r => r.score != null), lead = live[0], club = live.filter(r => r.twoX);
+  const best2x = live.slice().sort((a, b) => b.x - a.x)[0];
+  return [
+    { text: `After quarter ${q}, ${lead.team} leads the room with ${Math.round(lead.score)} points. Scores are against each town's par, so every town is compared fairly.`, build(el) {
+      el.append(h('div', { class: 'eyebrow rise' }, `The race · after quarter ${q}`), h('h1', { class: 'rise d1' }, `${lead.team} leads the room`),
+        h('div', { class: 'panel rise d2', style: { marginTop: '1.4vw', flex: 1, minHeight: 0 } }, hbars(live.map(r => ({ label: r.team, value: r.score, color: teamColor(r), note: `${r.town}, ${r.pctPar}% of par` })), { max: 100, width: 900, fmt: v => Math.round(v) })));
+    } },
+    { text: `Quarter by quarter. Each line is one team's score for the year so far. Watch who is climbing and who is slipping.`, build(el) {
+      el.append(h('div', { class: 'eyebrow rise' }, 'Quarter by quarter'), h('h2', { class: 'rise' }, 'Who is climbing?'),
+        h('div', { class: 'panel rise d1', style: { marginTop: '1vw', flex: 1, minHeight: 0, position: 'relative' } }, fill(raceChart(live, { width: 900, height: 330 }))));
+    } },
+    { text: club.length ? `The 2X Club: ${club.map(r => r.team).join(' and ')} ${club.length > 1 ? 'are' : 'is'} already selling twice what their town sold at the start!` : `Nobody has reached 2X yet. ${best2x.team} is closest at ${best2x.x.toFixed(2)} times. Bold targets earn bigger budgets: who will go for it?`, build(el) {
+      el.append(h('div', { class: 'eyebrow rise' }, 'The big prize'), h('h2', { class: 'rise' }, 'Road to 2X'),
+        h('div', { class: 'panel rise d1', style: { marginTop: '1vw' } }, roadTo2X(live)));
+    } },
+  ];
+}
+
 // ----------------------------------------------------------------------------- playback
 function show(i) {
   clearTimeout(timer); audio.pause();
@@ -353,6 +373,7 @@ function belowQuarter(rep) {
     if (KIND === 'quarter') { const rep = await api('GET', `/api/report/${Q}${T}`); SCENES = quarterScenes(rep); document.title = `${rep.visual.team} – Quarter ${Q}`; $('#startTitle').textContent = rep.headline; belowQuarter(rep); }
     if (KIND === 'film') { const f = await api('GET', `/api/film${T}`); SCENES = filmScenes(f); document.title = `${f.year.team} – Year in review`; $('#startTitle').textContent = `${f.year.team}: the year in review`; }
     if (KIND === 'room') { const r = await api('GET', `/api/admin/room/${Q}`); TEAMS_ORDER = r.teams.map(t => t.id); SCENES = roomScenes(r); document.title = `Whole room – Quarter ${Q}`; $('#startTitle').textContent = `Quarter ${Q}: the whole room`; }
+    if (KIND === 'race') { const st = await api('GET', '/api/admin/state'); if (!st.leaderboard.some(r => r.score != null)) throw new Error('No quarter has been played yet.'); SCENES = raceScenes(st.leaderboard, st.quarter); document.title = 'BOUNDLESS – The race'; $('#startTitle').textContent = `The race after quarter ${st.quarter}`; }
     if (KIND === 'roomfilm') { const d = await api('GET', '/api/admin/roomfilm'); if (!d.film) throw new Error('Draft the year first.'); TEAMS_ORDER = d.teams.map(t => t.id); SCENES = roomFilmScenes(d); document.title = 'BOUNDLESS – The whole year'; $('#startTitle').textContent = d.film.headline; }
     $('#prog').replaceChildren(...SCENES.map(() => h('i', {}, h('b'))));
     if (TEAM || KIND.startsWith('room')) $('#rec').classList.remove('hidden');

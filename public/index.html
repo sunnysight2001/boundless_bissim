@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BOUNDLESS – Grow Your Town</title>
-<link rel="stylesheet" href="/app.css?v=2">
+<link rel="stylesheet" href="/app.css?v=4">
 <style>
   body { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; }
   .art { background: var(--cocoa); display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; }
@@ -29,7 +29,7 @@
   </form>
   <p class="small muted">Facilitator? <a href="/admin.html">Open the console</a></p>
 </div></div>
-<script src="/common.js?v=2"></script>
+<script src="/common.js?v=4"></script>
 <script>
   const pics = ['stores/kirana-store.jpg','customers/cafe-owner.jpg','stores/mall-kiosk.jpg','customers/kirana-owner.jpg','news/town-fair.jpg','customers/sweet-shop-owner.jpg','stores/school-canteen.jpg','customers/gym-owner.jpg','stores/sweet-shop.jpg','news/festival-season.jpg','customers/supermarket-manager.jpg','stores/cafe.jpg'];
   pics.forEach((p, i) => $('#art').append(h('div', { style: { backgroundImage: `url(${img(p)})`, animationDelay: `${i * 60}ms` } })));

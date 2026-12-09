@@ -118,6 +118,11 @@ function quarterInsights(team, q) {
   if (s.pctPar >= 1.05) add(right, 8, '🏆', `You beat a sensible plan for your town by ${Math.round((s.pctPar - 1) * 100)}%. Your choices added real business.`);
   else if (s.pctPar < 0.95) add(fix, 9, '📉', `You were ${Math.round((1 - s.pctPar) * 100)}% behind a sensible plan for your town. The tips below show where the gap came from.`);
 
+  // the Regional Manager's challenge
+  const ch = h.challenge;
+  if (ch && ch.status === 'accepted') a >= t ? add(right, 10, '📣', `Your manager asked for +${ch.ask}% and you said yes, then delivered ${SP(a)}. That is how careers are made.`) : add(fix, 9, '📣', `You accepted your manager's +${ch.ask}% but delivered ${SP(a)}. Saying yes is only half the job: the plan must carry it.`);
+  if (ch && ch.status === 'declined') Math.round(a * 100) >= ch.ask ? add(fix, 7, '📣', `You pushed back on +${ch.ask}%, then grew ${SP(a)}. You could have said yes and had a bigger budget.`) : add(right, 6, '📣', `You pushed back on +${ch.ask}% with a reason, and the result (${SP(a)}) proved you right.`);
+
   // customers
   const grown = mixes.filter(m => m.prev > 0 && m.sales > m.prev).sort((x, y) => (y.sales - y.prev) - (x.sales - x.prev));
   if (grown[0]) add(right, 6, '🏪', `${grown[0].name} was your star customer: ${L(grown[0].prev)} → ${L(grown[0].sales)}.`);

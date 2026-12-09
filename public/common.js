@@ -57,13 +57,15 @@ function lines(series, { width = 560, height = 220, fmt = x => x, xLabel = q => 
   const svg = s('svg', { viewBox: `0 0 ${width} ${height}`, width: '100%', height: '100%', role: 'img' });
   for (let k = 0; k <= 3; k++) { const v = lo + (hi - lo) * k / 3; svg.append(s('line', { x1: L, x2: width - R, y1: Y(v), y2: Y(v), stroke: 'var(--line)' }), s('text', { x: L - 6, y: Y(v) + 4, 'text-anchor': 'end', 'font-size': 11, fill: 'var(--ink-2)' }, fmt(v))); }
   xs.forEach(x => svg.append(s('text', { x: X(x), y: height - 8, 'text-anchor': 'middle', 'font-size': 11, fill: 'var(--ink-2)' }, xLabel(x))));
+  // end labels: spread apart so close lines never print names on top of each other
+  const labs = series.map(sr => { const l = sr.points[sr.points.length - 1]; return l ? { sr, x: X(l.x) + 9, y: Y(l.y) + 4 } : null; }).filter(Boolean).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labs.length; i++) if (labs[i].y - labs[i - 1].y < 14) labs[i].y = labs[i - 1].y + 14;
   series.forEach(sr => {
     const d = sr.points.map((p, i) => `${i ? 'L' : 'M'}${X(p.x)},${Y(p.y)}`).join(' ');
     svg.append(s('path', { d, fill: 'none', stroke: sr.color, 'stroke-width': 2, 'stroke-dasharray': sr.dash || null, class: sr.dash ? null : 'draw' }));
     sr.points.forEach(p => svg.append(tip(s('circle', { cx: X(p.x), cy: Y(p.y), r: 5, fill: sr.color, stroke: '#fff', 'stroke-width': 2 }), `${sr.name} · ${xLabel(p.x)}: ${fmt(p.y)}`)));
-    const last = sr.points[sr.points.length - 1];
-    if (last) svg.append(s('text', { x: X(last.x) + 9, y: Y(last.y) + 4, 'font-size': 12, 'font-weight': 700, fill: 'var(--ink)' }, sr.name));
   });
+  labs.forEach(l => svg.append(s('text', { x: l.x, y: l.y, 'font-size': 12, 'font-weight': 700, fill: 'var(--ink)' }, l.sr.name)));
   return svg;
 }
 // Strategy map: x existing→new, y everyday→premium. pts: [{name, x, y, r, color, path:[{x,y}]}]
@@ -106,4 +108,21 @@ function donut(parts, { size = 170, label = '' } = {}) {
   });
   svg.append(s('text', { x: c, y: c + 6, 'text-anchor': 'middle', 'font-size': 20, 'font-family': 'DM Serif Display, serif', fill: 'var(--ink)' }, label));
   return svg;
+}
+
+// ----------------------------------------------------------------------------- the race (leaderboard)
+// rows come from the server's leaderboard(); colour follows the team's fixed index, never its rank.
+const teamColor = r => SERIES[r.idx % SERIES.length];
+function raceChart(rows, opts = {}) {
+  const live = rows.filter(r => r.trail && r.trail.length);
+  return lines(live.map(r => ({ name: r.team, color: teamColor(r), points: r.trail.map(p => ({ x: p.q, y: p.score })) })), { width: opts.width || 900, height: opts.height || 300, fmt: v => Math.round(v), xLabel: q => `Q${q}`, ...opts });
+}
+// Road to 2X: each team's latest quarterly sales against twice its starting sales.
+function roadTo2X(rows, { me } = {}) {
+  return h('div', { class: 'road2x' }, rows.slice().sort((a, b) => b.x - a.x).map((r, i) => h('div', { class: 'r2row' + (me === r.id ? ' me' : '') },
+    h('div', { class: 'r2name' }, h('i', { class: 'sw', style: { background: teamColor(r) } }), r.team, r.twoX ? h('span', { class: 'pill gold', style: { marginLeft: '6px' } }, '2X Club') : null),
+    h('div', { class: 'r2bar' },
+      h('i', { class: 'grow-x', style: { width: pct(Math.max(0, Math.min(1, r.x - 1))), background: teamColor(r), animationDelay: `${i * 0.15}s` } }),
+      h('b', { class: 'm', style: { left: '50%' } }), h('span', { class: 'ml', style: { left: '50%' } }, '1.5X'), h('span', { class: 'ml', style: { left: '100%' } }, '2X')),
+    h('div', { class: 'r2v' }, `${r.x.toFixed(2)}X`, h('div', { class: 'tiny muted' }, `${lakh(r.sales)} of ${lakh(r.startSales * 2)}`)))));
 }

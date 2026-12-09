@@ -10,7 +10,7 @@ const isActive = c => c.status !== 'prospect';
 async function load(first) {
   try { ME = await api('GET', '/api/me'); } catch (e) { if (e.status === 401) location.href = '/'; return; }
   if (first) META = await api('GET', '/api/meta');
-  const k = `${ME.quarter}|${ME.phase}|${!!ME.locked}|${!!ME.pulse}|${ME.reports.length}|${!!ME.film}|${!!ME.leaderboard}`;
+  const k = `${ME.quarter}|${ME.phase}|${!!ME.locked}|${!!ME.pulse}|${ME.reports.length}|${!!ME.film}|${!!ME.leaderboard}|${ME.challenge ? ME.challenge.status : ''}`;
   if (!D || D._q !== ME.quarter) loadDraft();
   if (first || k !== lastKey) { lastKey = k; render(); }
   else updateLight();
@@ -85,6 +85,8 @@ function viewQuarter(m) {
   else m.append(h('h3', {}, 'This quarter’s news'), newsRow(ME.news));
   if (ME.copiedActivity) m.append(h('p', { class: 'pill bad', style: { marginTop: '10px' } }, `QuickBite is now copying your ${META.activities.find(a => a.id === ME.copiedActivity).name}.`));
   m.append(h('div', { style: { height: '18px' } }));
+  if (phase === 'decide' && ME.challenge && ME.challenge.status === 'open') challengeCard(m);
+  if (phase === 'decide' && !ME.locked && ME.challenge && ME.challenge.status === 'accepted') m.append(h('div', { class: 'card challenge', style: { marginBottom: '14px' } }, h('b', {}, `📣 You accepted +${ME.challenge.ask}%. `), `Your budget is now ${budget(ME.challenge.ask)} coins: spend them on the Cocoa Coins step, then lock again.`));
   if (phase === 'decide' && !ME.locked) return wizard(m);
   if (phase === 'decide' && ME.locked) return lockedView(m);
   if (phase === 'pulse') return pulseView(m);
@@ -93,6 +95,20 @@ function viewQuarter(m) {
     const r = ME.reports.find(x => x.q === ME.quarter);
     return m.append(h('div', { class: 'card', style: { textAlign: 'center', padding: '40px' } }, h('h2', {}, r ? r.headline : 'Your report is ready'), h('p', { class: 'muted' }, 'Watch it together. Sound on, or read the captions.'), h('a', { class: 'btn gold', href: `/show.html?kind=quarter&q=${ME.quarter}` }, '▶ Play my quarter')));
   }
+}
+
+// The Regional Manager (the facilitator) asks for a bigger target. Accepting earns a bigger budget; pushing back needs a reason.
+function challengeCard(m) {
+  const c = ME.challenge, now = ME.locked ? ME.locked.decision.target : c.from;
+  const why = h('textarea', { placeholder: 'Why is your current target the right one? (one sentence)', style: { minHeight: '60px' } });
+  m.append(h('div', { class: 'card challenge', style: { marginBottom: '16px' } },
+    h('div', { class: 'row' }, h('div', { style: { fontSize: '40px' } }, '📣'), h('div', { class: 'grow' }, h('h2', { style: { margin: 0 } }, 'Your Regional Manager is on the line'),
+      h('p', { style: { margin: '4px 0 0' } }, c.note || `“+${now}%? I think this team can do more. Can you commit to +${c.ask}%?”`))),
+    h('div', { class: 'grid g2', style: { marginTop: '12px' } },
+      h('div', { class: 'coachbox good' }, h('b', {}, `Accept +${c.ask}%`), h('p', { class: 'small' }, `Your budget grows from ${budget(now)} to ${budget(c.ask)} Cocoa Coins. Your plan unlocks so you can spend them, then you lock again. Miss the bigger target and you lose target points.`),
+        h('button', { class: 'gold', onclick: async () => { try { const r = await api('POST', '/api/challenge', { accept: true }); D = { ...(ME.locked ? ME.locked.decision : D), target: r.ask, _q: ME.quarter }; saveDraft(); step = 3; toast(`Target is now +${r.ask}%. Spend your ${budget(r.ask)} coins.`); await load(); } catch (e) { toast(e.message, true); } } }, `Accept +${c.ask}%`)),
+      h('div', { class: 'coachbox' }, h('b', {}, 'Push back'), h('p', { class: 'small' }, 'Keep your plan. A good manager can say no, with a reason.'), why,
+        h('button', { class: 'ghost', style: { marginTop: '8px' }, onclick: async () => { try { await api('POST', '/api/challenge', { accept: false, reason: why.value }); toast('Your manager has your answer.'); await load(); } catch (e) { toast(e.message, true); } } }, 'Send my reason')))));
 }
 
 function lockedView(m) {
@@ -247,9 +263,12 @@ function viewReports(m) {
   if (ME.film) m.append(h('div', { class: 'card', style: { marginTop: '16px' } }, h('h2', {}, 'Our year in review'), h('p', {}, ME.film.headline), h('div', { class: 'row' }, h('a', { class: 'btn gold', href: '/show.html?kind=film' }, '▶ Play our film'), h('a', { class: 'btn ghost', href: '/profile.html', target: '_blank' }, 'Our Leader Profile'))));
 }
 function viewBoard(m) {
-  m.append(h('h1', {}, 'Leaderboard'), h('p', { class: 'muted' }, 'Scores are against each town’s par, so every town is compared fairly.'));
   const rows = ME.leaderboard.filter(r => r.score != null);
-  m.append(h('div', { class: 'card' }, hbars(rows.map(r => ({ label: r.team, value: r.score, color: r.id === ME.team.id ? 'var(--gold)' : 'var(--teal)', note: `${r.town}, ${r.pctPar}% of par` })), { max: 100, fmt: v => Math.round(v) })));
+  m.append(h('h1', {}, 'The race'), h('p', { class: 'muted' }, 'Scores are against each town’s par, so every town is compared fairly. The big prize: reach 2X, selling twice what your town sold before the game.'));
+  m.append(h('div', { class: 'grid two-col' },
+    h('div', { class: 'card' }, h('h3', {}, 'Leaderboard: year so far'), hbars(rows.map(r => ({ label: r.team, value: r.score, color: r.id === ME.team.id ? 'var(--gold)' : teamColor(r), note: `${r.town}, ${r.pctPar}% of par, ${r.targetsKept} of ${r.quarters} targets kept` })), { max: 100, fmt: v => Math.round(v) })),
+    h('div', { class: 'card' }, h('h3', {}, 'Score quarter by quarter'), h('div', { style: { height: '260px' } }, raceChart(rows, { width: 640, height: 260 })))),
+    h('div', { class: 'card', style: { marginTop: '14px' } }, h('h3', {}, 'Road to 2X'), h('p', { class: 'small muted' }, 'Each bar runs from where your town started (1X) to double (2X).'), roadTo2X(rows, { me: ME.team.id })));
 }
 
 load(true);
