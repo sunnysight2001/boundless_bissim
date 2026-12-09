@@ -73,7 +73,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       }
       assert((await admin('POST', '/api/admin/quarter/resolve', {})).data.ok, `resolve Q${q}`);
       for (let i = 0; i < 40; i++) { st = (await admin('GET', '/api/admin/state')).data; if (st.teams.every(t => t.reports[q] && t.reports[q].status === 'draft') && st.room[q]) break; await wait(50); }
-      assert(st.teams.every(t => t.reports[q].scenes.length === 5), 'five scenes drafted');
+      assert(st.teams.every(t => t.reports[q].scenes.length === 7), 'seven scenes drafted');
       if (q === 2) assert(st.teams[1].fallback, 'missing lock used a fallback');
       const edit = await admin('POST', `/api/admin/report/${st.teams[0].id}/${q}`, { headline: 'Edited headline', scenes: st.teams[0].reports[q].scenes });
       assert(edit.data.ok, 'edit report');

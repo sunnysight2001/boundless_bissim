@@ -84,7 +84,7 @@ function teamView(team, forAdmin = false) {
     team: { id: team.id, name: team.name, members: team.members.map(m => m.name) },
     town: { id: town.id, name: town.name, character: town.character, invites: town.invites, color: town.color, customers },
     quarter: q, phase: g.phase, deadline: g.deadline,
-    lastSales: Math.round(team.state.lastSales * 10) / 10, naturalGrowth: C.NATURAL_TARGET,
+    lastSales: Math.round(team.state.lastSales * 10) / 10, startSales: E.initialState(E.buildTown(team.townId)).lastSales, naturalGrowth: C.NATURAL_TARGET,
     copiedActivity: (team.state.copied.find(c => c.fromQ === q - 1) || {}).activity || null,
     news: q ? newsFor(team, q).map(publicCard) : [],
     flash: g.phase === 'pulse' && q >= 2 ? publicCard({ ...C.FLASH_NEWS[q], scope: 'flash' }) : null,
@@ -404,7 +404,7 @@ app.post('/api/admin/report/:teamId/:q', requireAdmin, wrap(async (req, res) => 
   const t = game().teams.find(x => x.id === req.params.teamId); if (!t) throw new Error('Team not found.');
   const cur = tq(t, Number(req.params.q)); if (!cur.report) throw new Error('No report yet.');
   if (typeof req.body.headline === 'string') cur.report.headline = req.body.headline.slice(0, 160);
-  if (Array.isArray(req.body.scenes) && req.body.scenes.length === 5) cur.report.scenes = req.body.scenes.map(s => String(s).slice(0, 1200));
+  if (Array.isArray(req.body.scenes) && req.body.scenes.length === cur.report.scenes.length) cur.report.scenes = req.body.scenes.map(s => String(s).slice(0, 1200));
   cur.report.clips = []; cur.report.edited = true;
   store.save(); res.json({ ok: true });
 }));
