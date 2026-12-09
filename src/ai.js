@@ -34,8 +34,8 @@ function keywordIdea(text) {
   const t = (text || '').toLowerCase();
   if (t.trim().length < 12) return { type: 'none', fit: 0, summary: 'No real idea given.', reach: '', source: 'template' };
   const types = [
+    ['digital', /instagram|whatsapp|online|digital|app|reel|influencer|social/], ['partnership', /partner|tie.?up|collab|hotel|resort|gym|caf[eé]|corporate|office/],
     ['school', /school|college|student|canteen|exam|campus|teacher/], ['event', /fair|fest|event|stall|mela|jatra|competition|contest|sports/],
-    ['digital', /instagram|whatsapp|online|digital|app|reel|influencer|social/], ['partnership', /partner|tie.?up|collab|hotel|resort|gym|caf[eé]|corporate|office/],
     ['sampling', /sampl|taste|tasting|free|trial/], ['community', /community|temple|festival|diwali|wedding|society|ngo|family/],
   ];
   const hit = types.find(([, re]) => re.test(t));
@@ -74,7 +74,7 @@ async function quarterScript(settings, facts) {
 Write exactly 5 paragraphs, one per scene, 150-200 words in total:
 1 the quarter in one line (target vs achieved, % of par), 2 scorecard (sales, profit, existing vs new, premium share),
 3 what worked (best customer, new wins, the big idea's reach), 4 opportunity taken or "Oops, you missed it" (news cards),
-5 watch out next quarter (copying rival, tired activity, what is coming) ending with one question for the team.
+5 watch out next quarter (copying rival, tired activity, what is coming) ending with one question for the team; if watchOut.finalQuarter is true, make scene 5 a look back that links the lesson to their own territories instead.
 Also a headline of at most 9 words.
 ${settings.narrationLanguage === 'hinglish' ? 'Write in natural Hinglish (Roman script), mostly English with everyday Hindi phrases.' : ''}
 Reply with JSON only: {"headline": "...", "scenes": ["...", "...", "...", "...", "..."]}`, JSON.stringify(facts), { maxTokens: 1500 });

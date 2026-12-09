@@ -118,7 +118,8 @@ function cleanDecision(d, q) {
 }
 
 // ----------------------------------------------------------------------------- static
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
+app.use('/img', express.static(path.join(__dirname, 'public', 'img'), { maxAge: '1d' }));
+app.use(express.static(path.join(__dirname, 'public')));
 app.use('/audio', express.static(AUDIO_DIR, { maxAge: '7d' }));
 app.get('/api/meta', (req, res) => res.json({
   gameName: game().settings.gameName, engineVersion: C.ENGINE_VERSION, activities: C.ACTIVITIES, products: C.PRODUCTS, mixes: C.MIXES,
@@ -207,7 +208,7 @@ app.get(['/api/film', '/api/film/:teamId'], requireTeamOrAdmin, wrap(async (req,
 app.get(['/api/profile', '/api/profile/:teamId'], requireTeamOrAdmin, wrap(async (req, res) => {
   const team = teamFor(req);
   if (!team.film || (!req.isAdmin && team.film.status !== 'published')) throw new Error('The profile is not ready yet.');
-  res.json({ team: team.name, members: team.members.map(m => m.name), town: townOf(team).name, ...yearVisual(team), profile: team.film.profile, date: '23 December 2026' });
+  res.json({ ...yearVisual(team), team: team.name, members: team.members.map(m => m.name), town: townOf(team).name, profile: team.film.profile, date: '23 December 2026' });
 }));
 
 function yearVisual(team) {
@@ -378,7 +379,7 @@ app.post('/api/admin/quarter/resolve', requireAdmin, wrap(async (req, res) => {
     t.state = state;
     cur.report = { status: 'drafting' };
   }
-  g.phase = 'review'; store.audit('admin', 'resolve', `Q${q}`); store.save();
+  g.phase = 'review'; g.deadline = null; store.audit('admin', 'resolve', `Q${q}`); store.save();
   res.json({ ok: true });
   draftAll(q).catch(e => console.error('draft', e));
 }));

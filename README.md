@@ -1,59 +1,45 @@
-# BOUNDLESS – The Chocolate Brand Challenge
+# BOUNDLESS v2 – Grow Your Town
 
-A browser-based, multi-team business simulation for the BOUNDLESS programme. Teams run **Cacao Nation** in their own territory against fictional competitors across five connected rounds. A facilitator controls the rounds and releases reports, which they write themselves or have AI draft.
+A visual sales simulation for first-line managers, for the Cacao Nation BOUNDLESS workshop (21–23 December 2026).
+Teams of 5–6 each run one town for four quarters. Each quarter they make five decisions: a target, the customers to
+focus on, the product mix, 100 Cocoa Coins across six activities, and one big idea. News, rival copying, rule changes
+and wear-out keep the market moving. Every town shares one hidden blueprint, and teams are scored against their town's par.
 
-## Run it locally
-
-Needs Node.js 20 or later.
+## Run it
 
 ```
 npm install
-npm start
+npm start                    # http://localhost:3000 – players at /, facilitator at /admin.html
+node scripts/demo.js 2       # rehearsal on :3100 with 4 teams and quarters 1–2 already played (admin password: demo-admin)
+npm test                     # bot calibration (fairness, sandbagging, overreach) + full end-to-end game
 ```
 
-- Players: `http://localhost:3000`
-- Facilitator console: `http://localhost:3000/admin`
+## Settings (Render → Environment)
 
-The admin password comes from the `ADMIN_PASSWORD` environment variable. If that variable isn't set, a password is generated on first start, printed to the console and saved in `data/admin-password.txt`.
+| Variable | What it does |
+|---|---|
+| `ADMIN_PASSWORD` | Facilitator password. If missing, one is generated and printed in the log. |
+| `DATA_DIR` | Where the game and audio clips are saved, e.g. `/var/data` on a Render disk. |
+| `ANTHROPIC_API_KEY` | Claude: judges big ideas and writes report narration. Without it, template text is used. |
+| `SARVAM_API_KEY` | Sarvam voice for reports and films. Without it, reports play with captions only. |
 
-## Put it on the internet (for the workshop)
+Keys can also be typed into the console's Settings tab. Never paste them into chat or commit them.
 
-Any Node host with a **persistent disk** will do. Render.com is one example:
+## How a quarter runs (facilitator)
 
-1. Push this folder to a private GitHub repository.
-2. On Render, create a **Web Service** from that repository. Use build command `npm install` and start command `npm start`.
-3. Add a **Disk** (1 GB is plenty) mounted at `/var/data`.
-4. Set these environment variables:
-   - `ADMIN_PASSWORD`: a strong password for facilitators
-   - `DATA_DIR=/var/data`: where the game state is kept
-   - Optional: `ANTHROPIC_API_KEY` and/or `GEMINI_API_KEY`. You can also enter keys in the console under Settings.
-5. Open the service URL. Players use `/`, facilitators use `/admin`.
+1. **Start quarter** (optionally with a timer). Teams read the news and decide; any member locks.
+2. **Q2–Q4: open the mid-quarter pulse.** Teams see a flash news card and their month-1 pace, and may move up to 20 coins or swap one customer.
+3. **Resolve.** The engine calculates every number; Claude writes each team's five-scene script and the room's patterns.
+   Check or override big-idea judgements, edit any script.
+4. **Publish.** Sarvam makes the voice clips; teams press *Play my quarter*. Play the whole-room report on the main screen.
+5. After Q4: **Year & films** – draft, edit, voice and publish each team's year-in-review film and Leader Profile,
+   play the whole-room film, and record any film to a video file (Chrome/Edge: share this tab with tab audio).
 
-Avoid free tiers that sleep or wipe the disk. A running game lives in `DATA_DIR/game.json`.
+## Code map
 
-## Running a session (facilitator)
-
-1. **Teams & passkeys**: generate passkeys (2 by default, more on demand), name the teams and check territories A–F. Print the passkey cards or share them.
-2. Each member opens the site and enters the **team passkey plus their own name**. Every action is recorded under passkey and name.
-3. **Game control**: check the event schedule, then click **Open round**. This reveals the event to every team, and you can set a timer.
-4. Each member submits their own proposal. The team compares them under **Team decision**, and any member locks one. Only the facilitator can unlock.
-5. **Close decisions**, then **Resolve**. If a team didn't lock, its latest valid proposal is used. If it has no valid proposal at all, its status-quo plan is used.
-6. **Reports & ratings**: each team gets a template draft automatically. You can edit it or draft it with Claude or Gemini. You can also rate BOUNDLESS Leadership (1–5 on six dimensions) and add a note, then **Publish**. A team sees its report only after you publish it.
-7. Repeat for rounds 2–5. **Leaderboard** shows Business Performance (normalised to each team's own baseline) and Leadership as separate awards.
-8. **Settings & export**: AI provider and keys, whether players see the leaderboard, CSV/JSON export and reset.
-
-## Design notes
-
-- The engine (`src/engine.js`) is deterministic. The same inputs always give the same outputs. Every coefficient lives in `src/config.js`.
-- AI writes the narrative only (`src/ai.js`, `src/reports.js`). It is given the recorded numbers and told not to invent or change any.
-- Competitors respond only after they observe visible results, with an archetype-based lag, and are limited by their response budgets.
-- Territory F (Digital-First Frontier) was added so that six teams can play.
-- One-off costs (innovation, research, creative refresh, capacity) scale with territory size, so a small territory isn't priced out.
-- Each round equals roughly half a year of the stated annual category growth (`COEF.growthPerRound`).
-
-## Tests
-
-```
-npm test             # engine acceptance tests (design doc section 17.2)
-node test/e2e.js     # full API run: 2 teams, several members, 5 rounds
-```
+- `src/config.js` – towns, customers, products, activities, news cards, rivals
+- `src/engine.js` – deterministic engine, par, scoring, profile dimensions
+- `src/ai.js` / `src/voice.js` – Claude and Sarvam (both optional)
+- `src/reports.js` – report facts and template scripts
+- `server.js` – APIs; `public/` – player, console, report player, profile
+- `legacy/` – the v1 brand-management simulation, kept for reference

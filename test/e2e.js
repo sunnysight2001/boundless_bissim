@@ -98,7 +98,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const film = (await players[0].a('GET', '/api/film')).data;
     assert(film.year && film.year.quarters.length === 4, 'team film data');
     const prof = (await players[0].a('GET', '/api/profile')).data;
-    assert(prof.members.length === 2 && prof.dims.year.Ambition >= 0 && prof.style.name, 'profile');
+    assert(prof.members.length === 2 && prof.dims.year.Ambition >= 0 && prof.style.name && typeof prof.town === 'string', 'profile');
     console.log('Profile:', prof.team, '→', prof.style.name, JSON.stringify(prof.dims.year));
     const rf = (await admin('GET', '/api/admin/roomfilm')).data;
     assert(rf.teams.length === 3 && rf.quarters.length === 4, 'room film data');

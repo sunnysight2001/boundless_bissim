@@ -32,7 +32,7 @@ function quarterFacts(team, q) {
     news: r.news.map(n => ({ title: n.title, kind: n.kind, outcome: n.ok ? (n.kind === 'opportunity' ? 'opportunity taken' : 'threat handled') : (n.kind === 'opportunity' ? 'opportunity missed' : 'threat hit us'), line: n.line })),
     pulseUsed: !!r.pulseUsed,
     watchOut: {
-      rivalCopiesNext: `QuickBite will copy ${act(r.copiedNext)} next quarter`,
+      rivalCopiesNext: q < 4 ? `QuickBite will copy ${act(r.copiedNext)} next quarter` : `By now QuickBite would be copying ${act(r.copiedNext)}`, finalQuarter: q === 4,
       mostTiredActivity: worstFatigue && worstFatigue[1] > 0.3 ? `${act(worstFatigue[0])} is wearing out (${P(worstFatigue[1])} tired)` : null,
       comingUp: q === 3 ? 'A new rule about schools is being discussed.' : q === 2 ? 'The company is preparing a new product.' : null,
     },
@@ -70,7 +70,9 @@ function templateQuarterScript(f) {
       `Sales reached ${f.sales}, with profit of ${f.profit}. Existing customers brought ${f.existingSales} and new customers ${f.newSales}. Premium products were ${f.premiumShare} of what you sold.`,
       f.bestMove ? `Your best move was at ${f.bestMove.customer}, which grew by ${f.bestMove.change}.${f.newCustomersWon.length ? ` And you won ${f.newCustomersWon.join(' and ')} as new customers.` : ''}${f.bigIdea && f.bigIdea.fit >= 0.5 ? ` Your big idea added ${f.bigIdea.addedSales}.` : ''}` : `No single customer stood out this quarter.${f.newCustomersWon.length ? ` But you won ${f.newCustomersWon.join(' and ')}.` : ''}`,
       `${taken.length ? `Opportunity taken: ${taken[0].line}` : ''} ${missed.length ? `Oops, you missed one: ${missed[0].line}` : 'You read every news card well.'}`.trim(),
-      `Watch out next quarter. ${f.watchOut.rivalCopiesNext}.${f.watchOut.mostTiredActivity ? ` ${f.watchOut.mostTiredActivity}.` : ''}${f.watchOut.comingUp ? ` ${f.watchOut.comingUp}` : ''} A question for your team: what will you stop doing next quarter?`,
+      f.watchOut.finalQuarter
+        ? `That was the last quarter. ${f.watchOut.rivalCopiesNext}.${f.watchOut.mostTiredActivity ? ` ${f.watchOut.mostTiredActivity}.` : ''} In your own territory, the same is true: what works today gets copied tomorrow. Which habit will you drop first?`
+        : `Watch out next quarter. ${f.watchOut.rivalCopiesNext}.${f.watchOut.mostTiredActivity ? ` ${f.watchOut.mostTiredActivity}.` : ''}${f.watchOut.comingUp ? ` ${f.watchOut.comingUp}` : ''} A question for your team: what will you stop doing next quarter?`,
     ],
   };
 }

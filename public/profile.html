@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOUNDLESS Leader Profile</title>
+<link rel="stylesheet" href="/app.css?v=2">
+<style>
+  @page { size: A4; margin: 0; }
+  body { background: #ddd; }
+  .bar-top { max-width: 210mm; margin: 14px auto; display: flex; gap: 10px; align-items: center; }
+  .page { width: 210mm; height: 297mm; margin: 0 auto 20px; background: var(--cream); position: relative; overflow: hidden; padding: 14mm 14mm 0; box-shadow: 0 8px 30px rgba(0,0,0,.2); page-break-after: always; display: flex; flex-direction: column; }
+  .page:last-child { page-break-after: auto; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; }
+  .kick { letter-spacing: .22em; text-transform: uppercase; font-size: 10px; color: var(--copper); font-weight: 700; }
+  .style { font-family: 'DM Serif Display', serif; font-size: 44px; line-height: 1; margin: 6px 0 4px; }
+  .member { font-family: 'DM Serif Display', serif; font-size: 22px; text-align: right; }
+  .cols { display: grid; grid-template-columns: 1.05fr 1fr; gap: 8mm; margin-top: 6mm; }
+  .box { background: #fff; border-radius: 12px; padding: 10px 14px; }
+  .box h3 { font-size: 16px; margin-bottom: 6px; }
+  .box li { margin: 6px 0; font-size: 12.5px; }
+  .dims { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 11px; }
+  .dims .meter { height: 6px; }
+  .commit { border: 1.5px dashed var(--copper); border-radius: 12px; padding: 10px 14px; margin-top: 6mm; height: 46mm; }
+  .commit .lines { border-bottom: 1px solid var(--line); height: 9mm; }
+  .cert { margin-top: auto; background: var(--cocoa); color: var(--cream); margin-left: -14mm; margin-right: -14mm; padding: 6mm 14mm; display: flex; justify-content: space-between; align-items: center; }
+  .cert b { color: var(--gold); font-family: 'DM Serif Display', serif; font-size: 22px; font-weight: 400; }
+  .note { font-size: 9px; color: var(--ink-2); margin-top: 3mm; }
+  @media print { body { background: #fff; } .page { margin: 0; box-shadow: none; } }
+</style>
+</head>
+<body>
+<div class="bar-top noprint"><button class="gold" onclick="print()">🖨 Print / Save as PDF</button><span class="small muted">One page per team member. Choose A4, no margins, background graphics on.</span></div>
+<div id="pages"></div>
+<script src="/common.js?v=2"></script>
+<script>
+(async () => {
+  const team = new URLSearchParams(location.search).get('team');
+  try {
+    const [META, p] = await Promise.all([api('GET', '/api/meta'), api('GET', team ? `/api/profile/${team}` : '/api/profile')]);
+    document.title = `${p.team} – BOUNDLESS Leader Profile`;
+    const members = p.members.length ? p.members : [''];
+    for (const m of members) {
+      const page = h('div', { class: 'page' },
+        h('div', { class: 'head' }, h('div', {}, h('div', { class: 'kick' }, 'BOUNDLESS Leader Profile · Simulation Behaviour Profile'), h('div', { class: 'style' }, p.style.name), h('div', { class: 'muted' }, p.style.line)),
+          h('div', {}, h('div', { class: 'member' }, m || ' '), h('div', { class: 'small muted', style: { textAlign: 'right' } }, `${p.team} · ${p.town}`))),
+        h('div', { class: 'small', style: { marginTop: '4mm' } }, `Team: ${p.members.join(', ')}`),
+        h('div', { class: 'cols' },
+          h('div', { class: 'box' }, radar(META.dimensions, [{ name: 'Q1', color: '#8a7a70', dash: '4 4', values: p.dims.first }, { name: 'Year', color: 'var(--s1)', fill: 'var(--s1)', values: p.dims.year }], { size: 360 }),
+            h('div', { class: 'tiny muted', style: { textAlign: 'center' } }, 'Solid: the whole year · dashed: Quarter 1')),
+          h('div', {},
+            h('div', { class: 'box' }, h('h3', {}, 'Three strengths'), h('ul', {}, p.profile.strengths.map(x => h('li', {}, x)))),
+            h('div', { class: 'box', style: { marginTop: '4mm' } }, h('h3', {}, 'Two watch-outs'), h('ul', {}, p.profile.watchouts.map(x => h('li', {}, x)))),
+            h('div', { class: 'box', style: { marginTop: '4mm' } }, h('h3', {}, 'The year in numbers'),
+              h('div', { class: 'small' }, `Year score ${p.facts.yearScore}/100 · ${p.facts.pctPar} of par · ${p.facts.customersWon} new customers won · ${p.facts.newsSpotted} news cards read well`)))),
+        h('div', { class: 'box', style: { marginTop: '5mm' } }, h('div', { class: 'dims' }, META.dimensions.map(d => h('div', {}, h('div', { class: 'row' }, h('span', { class: 'grow' }, d), h('b', {}, p.dims.year[d])), h('div', { class: 'meter' }, h('i', { style: { width: `${p.dims.year[d]}%` } })))))),
+        h('div', { class: 'commit' }, h('b', {}, 'My commitment for my own territory (Session 5)'), h('div', { class: 'lines' }), h('div', { class: 'lines' }), h('div', { class: 'lines' }), h('div', { class: 'lines' })),
+        h('div', { class: 'note' }, 'This profile describes how the team played the BOUNDLESS simulation. It is not a psychometric or personality test.'),
+        h('div', { class: 'cert' }, h('div', {}, h('b', {}, 'BOUNDLESS'), h('div', { class: 'small' }, 'Think Boundless · Create Boundless Growth · Lead Boundless')), h('div', { class: 'small', style: { textAlign: 'right' } }, `Cacao Nation Leadership Workshop`, h('br'), p.date)));
+      $('#pages').append(page);
+    }
+  } catch (e) { $('#pages').append(h('div', { class: 'card', style: { maxWidth: '600px', margin: '40px auto' } }, e.message)); }
+})();
+</script>
+</body>
+</html>
