@@ -7,15 +7,14 @@ const FILE = path.join(DATA_DIR, 'game.json');
 
 function freshGame() {
   return {
-    createdAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(), version: 2,
     settings: {
-      gameName: 'BOUNDLESS – The Chocolate Brand Challenge',
-      aiProvider: 'claude', claudeModel: 'claude-opus-5-5', geminiModel: 'gemini-2.5-flash',
-      claudeKey: '', geminiKey: '', showLeaderboard: false, autoDraftOnResolve: true,
+      gameName: 'BOUNDLESS – Grow Your Town', claudeKey: '', claudeModel: 'claude-opus-5-5', ideaModel: 'claude-haiku-5-5',
+      sarvamKey: '', sarvamModel: 'bulbul:v3', sarvamSpeaker: 'priya', sarvamPace: 1.0, narrationLanguage: 'english',
+      showLeaderboard: false,
     },
-    status: 'setup', currentRound: 0, deadline: null,
-    eventSchedule: { ...require('./config').DEFAULT_EVENT_SCHEDULE },
-    teams: [], audit: [], sessions: {},
+    quarter: 0, phase: 'setup', deadline: null,
+    teams: [], room: {}, roomFilm: null, audit: [], sessions: {},
   };
 }
 
@@ -29,6 +28,7 @@ function load() {
     const fresh = freshGame();
     game.settings = { ...fresh.settings, ...game.settings };
     game.sessions = game.sessions || {};
+    if (game.version !== 2) { console.log('Old v1 game file found; starting a fresh v2 game.'); fs.renameSync(FILE, FILE + '.v1-backup'); game = freshGame(); saveNow(); }
   } else {
     game = freshGame();
     saveNow();

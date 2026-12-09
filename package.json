@@ -1,12 +1,12 @@
 {
-  "name": "boundless-chocolate-sim",
-  "version": "1.0.0",
-  "description": "BOUNDLESS – The Chocolate Brand Challenge: multi-team browser business simulation",
+  "name": "boundless-grow-your-town",
+  "version": "2.0.0",
+  "description": "BOUNDLESS v2 \u2013 Grow Your Town: a visual sales simulation for first-line managers",
   "main": "server.js",
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/acceptance.js"
+    "test": "node test/bots.js && node test/e2e.js"
   },
   "engines": {
     "node": ">=20"

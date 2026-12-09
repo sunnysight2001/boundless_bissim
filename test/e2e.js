@@ -1,101 +1,107 @@
-// End-to-end API test: starts the server on a temp data dir, plays all five rounds with two teams.
-// Run: node test/e2e.js
-const { spawn } = require('child_process');
-const path = require('path');
-const fs = require('fs');
-const os = require('os');
+// End-to-end API test: admin sets up 3 teams, they play four quarters (with pulses), reports, films and profiles.
+// Runs without API keys (template text, no voice). Uses a throwaway data folder.
+const os = require('os'); const path = require('path'); const fs = require('fs');
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'boundless-e2e-'));
+process.env.ADMIN_PASSWORD = 'test-admin';
+delete process.env.ANTHROPIC_API_KEY; delete process.env.SARVAM_API_KEY;
+const { app } = require('../server');
+const { smartPlan } = require('./bots-lib');
+const E = require('../src/engine');
 
-const PORT = 3999;
-const BASE = `http://localhost:${PORT}`;
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'boundless-e2e-'));
-const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, ADMIN_PASSWORD: 'test-admin', DATA_DIR: dataDir, ANTHROPIC_API_KEY: '', GEMINI_API_KEY: '' }, stdio: 'inherit' });
-
+const assert = (c, m) => { if (!c) throw new Error('FAILED: ' + m); };
+let base;
 function client() {
   let cookie = '';
-  return async (p, body, method) => {
-    const res = await fetch(BASE + p, { method: method || (body ? 'POST' : 'GET'), headers: { 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined });
+  return async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined });
     const sc = res.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
     const data = await res.json().catch(() => ({}));
     return { status: res.status, data };
   };
 }
-let fails = 0;
-const ok = (name, cond, extra) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`); if (!cond) fails++; };
+const wait = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
-  await new Promise(r => setTimeout(r, 1200));
+  const server = app.listen(0); base = `http://127.0.0.1:${server.address().port}`;
   try {
     const admin = client();
-    ok('Wrong admin password rejected', (await admin('/api/admin/login', { password: 'x' })).status === 401);
-    ok('Admin login', (await admin('/api/admin/login', { password: 'test-admin' })).status === 200);
-    const gen = await admin('/api/admin/passkeys', { count: 2 });
-    ok('Generate 2 passkeys', gen.data.created.length === 2, gen.data.created.map(c => c.passkey).join(', '));
-    const [k1, k2] = gen.data.created;
-    const more = await admin('/api/admin/passkeys', { count: 1 });
-    ok('Generate more on demand', more.data.created.length === 1);
-    ok('Delete extra team in setup', (await admin(`/api/admin/team/${more.data.created[0].id}`, null, 'DELETE')).status === 200);
+    assert((await admin('POST', '/api/admin/login', { password: 'nope' })).status === 401, 'wrong password rejected');
+    assert((await admin('POST', '/api/admin/login', { password: 'test-admin' })).data.ok, 'admin login');
+    for (const [name, townId] of [['Cocoa Kings', 'college'], ['Bean Team', 'market'], ['Choco Crew', 'tech']]) await admin('POST', '/api/admin/teams', { name, townId });
+    let st = (await admin('GET', '/api/admin/state')).data;
+    assert(st.teams.length === 3, 'three teams');
+    assert(!JSON.stringify(st.settings).includes('claudeKey"'), 'keys never returned');
 
-    const bad = client();
-    ok('Unknown passkey rejected', (await bad('/api/login', { passkey: 'CHOC-ZZZZ-ZZZZ', name: 'Eve' })).status === 401);
-    const a1 = client(), a2 = client(), b1 = client();
-    ok('Member 1 joins team 1', (await a1('/api/login', { passkey: k1.passkey.toLowerCase(), name: 'Asha' })).status === 200);
-    ok('Member 2 joins team 1', (await a2('/api/login', { passkey: k1.passkey, name: 'Ravi' })).status === 200);
-    ok('Member joins team 2', (await b1('/api/login', { passkey: k2.passkey, name: 'Meera' })).status === 200);
-    let me = (await a1('/api/me')).data;
-    ok('Team sees two members', me.team.members.length === 2);
-    ok('Proposal blocked before round opens', (await a1('/api/proposal', { decision: me.defaultDecision })).status === 409);
-
-    for (let r = 1; r <= 5; r++) {
-      ok(`Open round ${r}`, (await admin('/api/admin/round/open', { minutes: 20 })).status === 200);
-      me = (await a1('/api/me')).data;
-      ok(`R${r} event visible to team`, !!me.game.event, me.game.event && me.game.event.title);
-      // Asha: sensible-ish plan; Ravi: over-budget plan (invalid)
-      const d1 = JSON.parse(JSON.stringify(me.defaultDecision));
-      d1.primarySegment = 'IND'; d1.secondarySegment = 'GIF'; d1.skuRoles.DARK = 'grow'; d1.skuRoles.BOX = 'grow';
-      d1.notes = { strategy: 'Premium indulgence and gifting', evidence: 'IND and GIF growing fastest; our share there is low.' };
-      const p1 = await a1('/api/proposal', { decision: d1 });
-      ok(`R${r} Asha proposal valid`, p1.data.valid, (p1.data.errors || []).join('; '));
-      const d2 = JSON.parse(JSON.stringify(me.defaultDecision)); d2.budget.advertising = 9999;
-      const p2 = await a2('/api/proposal', { decision: d2 });
-      ok(`R${r} Ravi over-budget proposal flagged`, p2.data.valid === false);
-      me = (await a2('/api/me')).data;
-      const ravi = me.proposals.find(p => p.member === 'Ravi'), asha = me.proposals.find(p => p.member === 'Asha');
-      ok(`R${r} invalid proposal cannot be locked`, (await a2('/api/lock', { proposalId: ravi.id })).status === 400);
-      ok(`R${r} Ravi locks Asha's proposal`, (await a2('/api/lock', { proposalId: asha.id })).status === 200);
-      ok(`R${r} proposals blocked after lock`, (await a1('/api/proposal', { decision: d1 })).status === 409);
-      if (r === 2) {
-        ok('Admin unlock', (await admin(`/api/admin/team/${k1.id}/unlock`, {})).status === 200);
-        ok('Re-lock after unlock', (await a1('/api/lock', { proposalId: asha.id })).status === 200);
-      }
-      // team 2 submits nothing in round 3 -> status quo; otherwise unlocked latest proposal
-      if (r !== 3) { const mb = (await b1('/api/me')).data; await b1('/api/proposal', { decision: mb.defaultDecision }); }
-      ok(`R${r} close`, (await admin('/api/admin/round/close', {})).status === 200);
-      const res = await admin('/api/admin/round/resolve', {});
-      ok(`R${r} resolve`, res.status === 200, JSON.stringify(res.data.summary));
-      ok(`R${r} report hidden before publish`, (await a1(`/api/report/${r}`)).status === 404);
-      const ov = (await admin('/api/admin/overview')).data;
-      const teamA = ov.teams.find(t => t.id === k1.id);
-      ok(`R${r} draft report exists`, teamA.roundsReport[r] === 'draft');
-      ok(`R${r} edit report`, (await admin(`/api/admin/report/${k1.id}/${r}`, { narrative: `## Round ${r}\nEdited by facilitator.`, adminNote: 'Good debate.' }, 'PUT')).status === 200);
-      ok(`R${r} rate leadership`, (await admin(`/api/admin/ratings/${k1.id}/${r}`, { ratings: { diagnosis: 4, focus: 3, differentiation: 3, execution: 4, learning: 5, leadership: 4, comment: 'Strong use of evidence.' } })).status === 200);
-      ok(`R${r} publish all`, (await admin('/api/admin/reports/publish-all', { round: r })).data.published >= 2);
-      const rep = await a1(`/api/report/${r}`);
-      ok(`R${r} team reads published report`, rep.status === 200 && rep.data.narrative.includes('Edited by facilitator') && rep.data.result.finance.netRevenue > 0, `NR ${rep.data.result && rep.data.result.finance.netRevenue} score ${rep.data.result && rep.data.result.scores.total}`);
-      const repB = await b1(`/api/report/${r}`);
-      ok(`R${r} team 2 report`, repB.status === 200, repB.data.result && repB.data.result.decisionSource);
-      ok(`R${r} team 1 cannot read team 2 data`, !JSON.stringify(rep.data).includes('Meera'));
+    const players = [];
+    for (const t of st.teams) {
+      const a = client(), b = client();
+      assert((await a('POST', '/api/login', { passkey: t.passkey, name: 'Asha' })).data.ok, 'player login');
+      await b('POST', '/api/login', { passkey: t.passkey, name: 'Vikram' });
+      players.push({ t, a, b });
     }
-    const ov = (await admin('/api/admin/overview')).data;
-    ok('Game finished after round 5', ov.status === 'finished');
-    ok('Leaderboard has business + leadership', ov.leaderboard.every(t => t.business != null) && ov.leaderboard.find(t => t.teamId === k1.id).leadership != null, JSON.stringify(ov.leaderboard.map(t => [t.team, t.business, t.leadership])));
-    ok('Cannot open round 6', (await admin('/api/admin/round/open', {})).status === 409);
-    const csv = await fetch(BASE + '/api/admin/export.csv');
-    ok('Export requires admin', csv.status === 401);
-    ok('AI generate without key gives clear error', /API key/.test((await admin(`/api/admin/report/${k1.id}/1/generate`, { provider: 'claude' })).data.error || ''));
-    ok('Revoke passkey logs team out', (await admin(`/api/admin/team/${k2.id}`, { revoked: true }, 'PATCH')).status === 200 && (await b1('/api/me')).status === 401);
-    ok('Reset needs confirmation', (await admin('/api/admin/reset', { confirm: 'no' })).status === 400);
-  } catch (e) { console.error(e); fails++; }
-  srv.kill();
-  console.log(fails ? `\n${fails} failure(s)` : '\nAll end-to-end checks passed');
-  process.exit(fails ? 1 : 0);
+    assert((await client()('POST', '/api/login', { passkey: 'COCOA-XXXX', name: 'x' })).status === 401, 'bad passkey');
+
+    for (let q = 1; q <= 4; q++) {
+      assert((await admin('POST', '/api/admin/quarter/start', {})).data.ok, `start Q${q}`);
+      for (const [i, p] of players.entries()) {
+        const me = (await p.a('GET', '/api/me')).data;
+        assert(me.quarter === q && me.phase === 'decide', 'decide phase');
+        assert(me.news.length >= 1 && me.news.every(n => n.kind === undefined), 'news shown without hidden meaning');
+        const town = E.buildTown(me.town.id);
+        const state = { customers: Object.fromEntries(me.town.customers.map(c => [c.id, { status: c.status, progress: c.progress, fatigue: c.fatigue, lastSales: c.lastSales }])), copied: me.copiedActivity ? [{ activity: me.copiedActivity, fromQ: q - 1 }] : [], ideaTypes: [], lastSales: me.lastSales };
+        const plan = smartPlan(town, state, q, { target: 15 });
+        plan.idea = i === 2 ? '' : 'Run a Cacao Nation tasting stall at the town fair with a selfie corner and a quiz for families, and give winners a mini pack.';
+        const prop = await p.b('POST', '/api/proposal', { decision: { ...plan, target: 30 } });
+        assert(prop.data.ok, 'proposal saved');
+        if (i === 1 && q === 2) continue; // this team forgets to lock once → fallback
+        const bad = await p.a('POST', '/api/lock', { decision: { ...plan, coins: { ...plan.coins, sampling: plan.coins.sampling + 5 } } });
+        assert(bad.status === 400 && /100/.test(bad.data.error), 'coins must total 100');
+        const lock = await p.a('POST', '/api/lock', { decision: plan });
+        assert(lock.data.ok, `lock Q${q}: ${lock.data.error}`);
+      }
+      if (q >= 2) {
+        assert((await admin('POST', '/api/admin/quarter/resolve', {})).status === 400, 'pulse required before resolve');
+        assert((await admin('POST', '/api/admin/quarter/pulse', {})).data.ok, 'open pulse');
+        const me = (await players[0].a('GET', '/api/me')).data;
+        assert(me.phase === 'pulse' && me.flash && me.preview && typeof me.preview.monthSales === 'number', 'pulse preview + flash');
+        const tooMuch = await players[0].a('POST', '/api/pulse', { moves: { sampling: -30, digital: 30 } });
+        assert(tooMuch.status === 400, 'pulse move capped at 20');
+        const from = Object.entries(me.locked.decision.coins).sort((x, y) => y[1] - x[1])[0][0];
+        const ok = await players[0].a('POST', '/api/pulse', { moves: { [from]: -10, digital: 10 } });
+        assert(ok.data.ok, 'pulse move: ' + ok.data.error);
+        assert((await players[1].a('POST', '/api/pulse', { none: true })).data.ok, 'pulse no change');
+      }
+      assert((await admin('POST', '/api/admin/quarter/resolve', {})).data.ok, `resolve Q${q}`);
+      for (let i = 0; i < 40; i++) { st = (await admin('GET', '/api/admin/state')).data; if (st.teams.every(t => t.reports[q] && t.reports[q].status === 'draft') && st.room[q]) break; await wait(50); }
+      assert(st.teams.every(t => t.reports[q].scenes.length === 5), 'five scenes drafted');
+      if (q === 2) assert(st.teams[1].fallback, 'missing lock used a fallback');
+      const edit = await admin('POST', `/api/admin/report/${st.teams[0].id}/${q}`, { headline: 'Edited headline', scenes: st.teams[0].reports[q].scenes });
+      assert(edit.data.ok, 'edit report');
+      assert((await players[0].a('GET', `/api/report/${q}`)).status === 400, 'report hidden before publish');
+      const pub = await admin('POST', '/api/admin/quarter/publish', {});
+      assert(pub.data.ok, 'publish: ' + pub.data.error);
+      const rep = (await players[0].a('GET', `/api/report/${q}`)).data;
+      assert(rep.headline === 'Edited headline' && rep.visual && rep.visual.score.total > 0, 'team sees published report');
+      assert((await players[0].a('GET', `/api/report/${q}/${st.teams[1].id}`)).status === 400, 'cannot see another team');
+      const room = (await admin('GET', `/api/admin/room/${q}`)).data;
+      assert(room.teams.length === 3 && room.text.patterns.length === 3, 'room report');
+      const lines = st.teams.map(t => `${t.name}: ${t.history.find(h => h.q === q).score.total} (${Math.round(t.history.find(h => h.q === q).score.pctPar * 100)}% par)`);
+      console.log(`Q${q}  ` + lines.join('  |  '));
+    }
+    assert((await admin('POST', '/api/admin/quarter/start', {})).status === 400, 'no fifth quarter');
+    assert((await admin('POST', '/api/admin/year/draft', {})).data.ok, 'draft year');
+    st = (await admin('GET', '/api/admin/state')).data;
+    assert(st.teams.every(t => t.film && t.film.scenes.length === 5 && t.film.profile.strengths.length === 3), 'films + profiles drafted');
+    assert(st.roomFilm && st.roomFilm.scenes.length === 5, 'room film drafted');
+    assert((await players[0].a('GET', '/api/film')).status === 400, 'film hidden before publish');
+    for (const t of st.teams) await admin('POST', `/api/admin/film/${t.id}`, { publish: true });
+    const film = (await players[0].a('GET', '/api/film')).data;
+    assert(film.year && film.year.quarters.length === 4, 'team film data');
+    const prof = (await players[0].a('GET', '/api/profile')).data;
+    assert(prof.members.length === 2 && prof.dims.year.Ambition >= 0 && prof.style.name, 'profile');
+    console.log('Profile:', prof.team, '→', prof.style.name, JSON.stringify(prof.dims.year));
+    const rf = (await admin('GET', '/api/admin/roomfilm')).data;
+    assert(rf.teams.length === 3 && rf.quarters.length === 4, 'room film data');
+    console.log('\nEnd-to-end test passed.');
+  } catch (e) { console.error(e.stack); process.exitCode = 1; } finally { server.close(); }
 })();

@@ -1,251 +1,323 @@
-// BOUNDLESS – The Chocolate Brand Challenge
-// Game configuration: every coefficient the engine uses lives here so it is visible and auditable.
-// Values are prototype placeholders for pilot calibration, not market research.
+// BOUNDLESS v2 – game content: towns, customers, products, activities, news and rivals.
+// All money is in ₹ lakh per quarter.
 
-const ENGINE_VERSION = '1.0.0';
-const TOTAL_ROUNDS = 5;
+const ENGINE_VERSION = '2.0.0';
+const QUARTERS = 4;
 
-const SEGMENTS = [
-  { id: 'VAL', name: 'Everyday Value Seekers', short: 'Value', needs: 'Affordable treat, familiar taste, value', occasions: 'Daily snack, personal treat', levers: 'Pack-price architecture, availability, quality', priceSens: 0.9, freqOpt: 1 },
-  { id: 'IND', name: 'Indulgence Seekers', short: 'Indulgence', needs: 'Taste, texture, experience, novelty', occasions: 'Evening/weekend indulgence', levers: 'Premium cues, product experience, innovation', priceSens: 0.35, freqOpt: 2 },
-  { id: 'YNG', name: 'Young Snack Explorers', short: 'Young', needs: 'Fun, variety, convenience, discovery', occasions: 'School/college break, on-the-go', levers: 'Wafer/minis, visibility, sampling, digital buzz', priceSens: 0.6, freqOpt: 3 },
-  { id: 'GIF', name: 'Gifting & Premium Buyers', short: 'Gifting', needs: 'Presentation, quality, occasion fit', occasions: 'Festivals, birthdays, celebrations', levers: 'Gift boxes, seasonal activation, merchandising', priceSens: 0.25, freqOpt: 2 },
-  { id: 'MND', name: 'Mindful Choice Explorers', short: 'Mindful', needs: 'Portion, ingredients, transparent information', occasions: 'Planned snack, personal treat', levers: 'Clear product information, relevant formats', priceSens: 0.45, freqOpt: 2 },
+const ACTIVITIES = [
+  { id: 'sampling', name: 'Sampling', icon: '🍫', img: 'products/sampling.png', blurb: 'Let shoppers taste. Strong where people try new things.' },
+  { id: 'display', name: 'Shelf display', icon: '🗄️', img: 'products/shelf-display.png', blurb: 'Win the eye-level shelf. Strong in busy self-service stores.' },
+  { id: 'scheme', name: 'Retailer scheme', icon: '🤝', blurb: 'Extra margin or free goods for the retailer. Moves volume, costs profit.' },
+  { id: 'event', name: 'Local event', icon: '🎪', img: 'news/town-fair.png', blurb: 'Be where the crowd is: fairs, fests, sports days.' },
+  { id: 'digital', name: 'Digital', icon: '📱', img: 'news/viral-trend.png', blurb: 'Social posts, WhatsApp groups, delivery apps.' },
+  { id: 'visits', name: 'Extra visits', icon: '🚶', blurb: 'More calls, better relationships, faster problem solving.' },
 ];
-const SEG_IDS = SEGMENTS.map(s => s.id);
+const ACT_IDS = ACTIVITIES.map(a => a.id);
 
-const SKUS = [
-  { id: 'CLASSIC', name: 'Cacao Classic', role: 'Core volume', proposition: 'Familiar, dependable everyday chocolate', tier: 'Value/mainstream', price: 10, cost: 5.4, wastage: 0.03,
-    fit: { VAL: 0.9, IND: 0.4, YNG: 0.5, GIF: 0.2, MND: 0.3 } },
-  { id: 'CRISP', name: 'CrispBite Wafer', role: 'Growth driver', proposition: 'Light, crunchy snack for quick breaks', tier: 'Mainstream', price: 12, cost: 6.2, wastage: 0.05,
-    fit: { VAL: 0.5, IND: 0.4, YNG: 0.9, GIF: 0.1, MND: 0.3 } },
-  { id: 'DARK', name: 'Dark 70', role: 'Premium/differentiated', proposition: 'Intense dark chocolate experience', tier: 'Premium', price: 22, cost: 9.8, wastage: 0.04,
-    fit: { VAL: 0.1, IND: 0.9, YNG: 0.3, GIF: 0.5, MND: 0.6 } },
-  { id: 'MINI', name: 'Mini Moments', role: 'Impulse/trial', proposition: 'Small-format affordable treat', tier: 'Entry/impulse', price: 5, cost: 2.7, wastage: 0.05,
-    fit: { VAL: 0.7, IND: 0.3, YNG: 0.8, GIF: 0.2, MND: 0.5 } },
-  { id: 'BOX', name: 'Celebration Box', role: 'Gifting/occasion', proposition: 'Assorted premium box for sharing', tier: 'Premium', price: 45, cost: 21, wastage: 0.15,
-    fit: { VAL: 0.05, IND: 0.6, YNG: 0.2, GIF: 1.0, MND: 0.2 } },
-  { id: 'NOURISH', name: 'Nourish Cacao', role: 'Emerging proposition', proposition: 'Portion-conscious or ingredient-led option', tier: 'Upper mainstream', price: 18, cost: 8.8, wastage: 0.06,
-    fit: { VAL: 0.2, IND: 0.3, YNG: 0.4, GIF: 0.2, MND: 0.95 } },
+const PRODUCTS = [
+  { id: 'classic', name: 'Cacao Classic', kind: 'everyday', img: 'products/cacao-classic.png' },
+  { id: 'crispbite', name: 'CrispBite Wafer', kind: 'everyday', img: 'products/crispbite-wafer.png' },
+  { id: 'mini', name: 'Mini Moments', kind: 'everyday', img: 'products/mini-moments.png' },
+  { id: 'dark70', name: 'Dark 70', kind: 'premium', img: 'products/dark-70.png' },
+  { id: 'celebration', name: 'Celebration Box', kind: 'premium', img: 'products/celebration-box.png' },
+  { id: 'nourish', name: 'Nourish Cacao', kind: 'new', img: 'products/nourish-cacao.png', launchQuarter: 3 },
 ];
-const SKU_IDS = SKUS.map(s => s.id);
 
-const CHANNELS = [
-  { id: 'GT', name: 'General Trade', cost: 0.08 },
-  { id: 'MT', name: 'Modern Trade', cost: 0.13 },
-  { id: 'EC', name: 'E-commerce / Quick Commerce', cost: 0.16 },
-  { id: 'CV', name: 'Convenience / Impulse', cost: 0.09 },
-  { id: 'OG', name: 'Occasion / Gifting Partners', cost: 0.11 },
-];
-const CH_IDS = CHANNELS.map(c => c.id);
-
-// Share of each segment's purchases that happen in each channel.
-const CHANNEL_AFFINITY = {
-  VAL: { GT: 0.5, MT: 0.15, EC: 0.05, CV: 0.25, OG: 0.05 },
-  IND: { GT: 0.2, MT: 0.35, EC: 0.2, CV: 0.15, OG: 0.1 },
-  YNG: { GT: 0.2, MT: 0.1, EC: 0.3, CV: 0.4, OG: 0.0 },
-  GIF: { GT: 0.1, MT: 0.25, EC: 0.2, CV: 0.0, OG: 0.45 },
-  MND: { GT: 0.15, MT: 0.35, EC: 0.35, CV: 0.1, OG: 0.05 },
+const MIXES = {
+  everyday: { name: 'Everyday push', premiumShare: 0.15, margin: 0.32 },
+  balanced: { name: 'Balanced', premiumShare: 0.35, margin: 0.35 },
+  premium: { name: 'Premium push', premiumShare: 0.60, margin: 0.43 },
 };
 
-const MEDIA = [
-  { id: 'DIGITAL', name: 'Digital & Social', eff: 1.0, fit: { VAL: 0.4, IND: 0.6, YNG: 1.0, GIF: 0.5, MND: 0.8 } },
-  { id: 'MASS', name: 'TV / Mass Media', eff: 0.85, fit: { VAL: 0.9, IND: 0.8, YNG: 0.5, GIF: 0.6, MND: 0.5 } },
-  { id: 'INSTORE', name: 'In-store & Outdoor', eff: 0.95, fit: { VAL: 0.8, IND: 0.5, YNG: 0.7, GIF: 0.7, MND: 0.4 } },
-  { id: 'CONTENT', name: 'Influencer & Content', eff: 0.9, fit: { VAL: 0.3, IND: 0.7, YNG: 0.9, GIF: 0.5, MND: 0.9 } },
-];
-
-const MESSAGES = [
-  { id: 'TASTE', name: 'Taste & Indulgence', fit: { VAL: 0.4, IND: 1.0, YNG: 0.5, GIF: 0.6, MND: 0.3 } },
-  { id: 'VALUE', name: 'Everyday Value', fit: { VAL: 1.0, IND: 0.2, YNG: 0.5, GIF: 0.1, MND: 0.3 } },
-  { id: 'FUN', name: 'Fun & Discovery', fit: { VAL: 0.5, IND: 0.4, YNG: 1.0, GIF: 0.2, MND: 0.3 } },
-  { id: 'GIFT', name: 'Gifting & Occasions', fit: { VAL: 0.2, IND: 0.6, YNG: 0.2, GIF: 1.0, MND: 0.2 } },
-  { id: 'MINDFUL', name: 'Ingredients & Portion', fit: { VAL: 0.3, IND: 0.4, YNG: 0.3, GIF: 0.2, MND: 1.0 } },
-];
-
-// One innovation project may be started per round; it launches the following round.
-const INNOVATIONS = [
-  { id: 'DARK_MINI', name: 'Dark 70 Mini Squares', sku: 'DARK', cost: 12, bonus: { IND: 0.12, MND: 0.12, YNG: 0.08 } },
-  { id: 'FEST_GIFT', name: 'Festival Gift Edition', sku: 'BOX', cost: 10, bonus: { GIF: 0.15, IND: 0.08 } },
-  { id: 'CRISP_FLAV', name: 'CrispBite New Flavour', sku: 'CRISP', cost: 8, bonus: { YNG: 0.12, VAL: 0.06 } },
-  { id: 'NOURISH_PACK', name: 'Nourish Portion Pack', sku: 'NOURISH', cost: 10, bonus: { MND: 0.15, VAL: 0.06 } },
-  { id: 'CLASSIC_MULTI', name: 'Classic Value Multipack', sku: 'CLASSIC', cost: 6, bonus: { VAL: 0.1 } },
-  { id: 'MINI_JAR', name: 'Mini Moments Sharing Jar', sku: 'MINI', cost: 8, bonus: { YNG: 0.08, GIF: 0.1 } },
-];
-
-const RESEARCH = [
-  { id: 'CONSUMER', name: 'Consumer insight study', cost: 5, reveals: 'Price sensitivity, best message and contact frequency for each segment' },
-  { id: 'COMPETITOR', name: 'Competitor intelligence', cost: 5, reveals: 'Signals of competitor responses being prepared' },
-  { id: 'CHANNEL', name: 'Channel audit', cost: 5, reveals: 'Distribution, shelf visibility and saturation by channel' },
-];
-
-const SKU_ROLES = {
-  grow: { label: 'Grow', weight: 1.35 },
-  defend: { label: 'Defend', weight: 1.0 },
-  test: { label: 'Test', weight: 0.7 },
-  deprioritise: { label: 'Deprioritise', weight: 0.3 },
+// Store types: picture, tags, how well each activity works there (sampling, display, scheme, event, digital, visits),
+// how much the store's shoppers like premium, and how well Nourish Cacao fits.
+const STORE_TYPES = {
+  kirana:      { label: 'Kirana store',        store: 'stores/kirana-store.png',       face: 'customers/kirana-owner.png',        tags: ['kirana', 'everyday'],       aff: [0.8, 1.3, 1.6, 0.5, 0.3, 1.0], prem: 0.20, nourish: 0.2 },
+  supermarket: { label: 'Supermarket',         store: 'stores/supermarket.png',        face: 'customers/supermarket-manager.png', tags: ['modern', 'premium'],        aff: [1.3, 1.6, 0.8, 0.5, 1.0, 0.3], prem: 0.70, nourish: 0.8 },
+  mall:        { label: 'Mall kiosk',          store: 'stores/mall-kiosk.png',         face: 'customers/mall-kiosk-owner.png',    tags: ['mall', 'premium', 'youth'], aff: [1.6, 1.0, 0.3, 1.3, 0.8, 0.5], prem: 0.80, nourish: 0.5 },
+  school:      { label: 'School canteen',      store: 'stores/school-canteen.png',     face: 'customers/school-principal.png',    tags: ['school', 'youth'],          aff: [1.3, 0.5, 0.3, 1.6, 0.8, 1.0], prem: 0.25, nourish: 0.6 },
+  cafe:        { label: 'Café',                store: 'stores/cafe.png',               face: 'customers/cafe-owner.png',          tags: ['cafe', 'youth', 'health'],  aff: [1.6, 0.8, 0.3, 1.0, 1.3, 0.5], prem: 0.60, nourish: 0.8 },
+  petrol:      { label: 'Petrol-pump shop',    store: 'stores/petrol-pump-shop.png',   face: 'customers/petrol-shop-manager.png', tags: ['impulse'],                  aff: [0.5, 1.6, 1.3, 0.3, 0.8, 1.0], prem: 0.35, nourish: 0.3 },
+  gym:         { label: 'Gym counter',         store: 'stores/gym-counter.png',        face: 'customers/gym-owner.png',           tags: ['health', 'youth'],          aff: [1.6, 0.8, 0.3, 1.0, 1.3, 0.5], prem: 0.55, nourish: 1.0 },
+  sweet:       { label: 'Sweet shop',          store: 'stores/sweet-shop.png',         face: 'customers/sweet-shop-owner.png',    tags: ['gifting', 'premium'],       aff: [0.8, 1.3, 1.0, 0.5, 0.3, 1.6], prem: 0.85, nourish: 0.2 },
+  distributor: { label: 'Wholesale distributor', store: 'stores/distributor-godown.png', face: 'customers/distributor.png',       tags: ['wholesale', 'kirana'],      aff: [0.3, 0.5, 1.6, 0.8, 1.0, 1.3], prem: 0.30, nourish: 0.2 },
 };
 
-const COMPETITOR_ARCHETYPES = {
-  PRICE_FIGHTER: { label: 'Price Fighter', strength: 'Low price, frequent promotions, value range', response: 'Matches selected discounts; defends volume outlets', weakness: 'Margin pressure; weaker premium story', lag: 1, bias: { VAL: 0.08, IND: -0.05, YNG: 0.04, GIF: -0.08, MND: -0.04 } },
-  BRAND_BUILDER: { label: 'Brand Builder', strength: 'Awareness, consistent campaigns, brand recall', response: 'Counter-messaging and media weight', weakness: 'Expensive; can be slow to adapt', lag: 2, bias: { VAL: 0.03, IND: 0.07, YNG: 0.02, GIF: 0.04, MND: 0.0 } },
-  CHANNEL_CAPTAIN: { label: 'Channel Captain', strength: 'Distribution and retailer relationships', response: 'Defends key channels and shelf position', weakness: 'Less differentiated consumer proposition', lag: 2, bias: { VAL: 0.05, IND: 0.0, YNG: 0.05, GIF: -0.02, MND: 0.0 } },
-  NICHE_SPECIALIST: { label: 'Niche Specialist', strength: 'Strong in one segment or occasion', response: 'Protects its niche; imitates relevant innovation', weakness: 'Limited reach outside its niche', lag: 1, bias: null /* set from niche */ },
-  FAST_FOLLOWER: { label: 'Fast Follower', strength: 'Quick imitation of visible success', response: 'Copies proven offers after a lag', weakness: 'May copy surface features but not execution', lag: 1, bias: { VAL: 0.0, IND: 0.0, YNG: 0.02, GIF: 0.0, MND: 0.0 } },
+// The shared blueprint: every town has the same six existing sales values and six prospect potentials.
+const EXISTING_SLOTS = [16, 12, 10, 9, 7, 6];   // current quarterly sales, ₹ lakh (total 60)
+const PROSPECT_SLOTS = [14, 11, 9, 8, 6, 5];    // full quarterly potential once won (total 53)
+
+// Each town: [type, shop name, owner, one-line profile]. First six are existing customers (in slot order), last six prospects.
+const TOWNS = [
+  {
+    id: 'college', name: 'College Town', character: 'Students, cafés and hostels', invites: 'Everyday products, impulse, digital', color: '#1F6F6A',
+    customers: [
+      ['kirana', 'Sharma General Store', 'Ramesh Sharma', 'Busy store opposite the boys’ hostel. Sells by volume, loves schemes.'],
+      ['cafe', 'Brew & Books Café', 'Arjun Nair', 'Students study here for hours. Open to tasting new things.'],
+      ['school', 'St. Xavier’s College Canteen', 'Dr. Meera Iyer', 'Huge footfall at lunch. The principal is careful about what is sold.'],
+      ['petrol', 'Campus Fuel Stop', 'Suresh Patil', 'Late-night snack stop for bikers and students.'],
+      ['supermarket', 'FreshMart Express', 'Priya Menon', 'Small modern store; tracks every shelf metre.'],
+      ['distributor', 'Gupta Traders', 'Mahesh Gupta', 'Supplies 40 small shops around campus. Thinks in cartons.'],
+      ['cafe', 'Third Wave Coffee Lab', 'Kabir Shah', 'New premium café, Instagram crowd. Picky about brands.'],
+      ['gym', 'IronHouse Gym', 'Rohan Desai', 'Fitness students; protein bars sell fast here.'],
+      ['mall', 'CityWalk Mall Kiosk', 'Neha Kapoor', 'Kiosk in the small mall near the college gate.'],
+      ['kirana', 'New Hostel Mart', 'Imran Qureshi', 'Opened beside the new hostel block. Still choosing suppliers.'],
+      ['sweet', 'Annapurna Sweets', 'Gopal Agarwal', 'Old family sweet shop; gifting at festivals.'],
+      ['school', 'Riverside Junior College', 'Mrs. Lata Rao', 'Second campus across the river. Never been called on.'],
+    ],
+  },
+  {
+    id: 'temple', name: 'Temple Town', character: 'Pilgrims, festivals and sweet shops', invites: 'Gifting, premium, seasonal peaks', color: '#9A4F1C',
+    customers: [
+      ['sweet', 'Shri Krishna Mithai Bhandar', 'Gopal Agarwal', 'Biggest sweet shop on the temple road. Gift boxes all year.'],
+      ['kirana', 'Lakshmi Provision Store', 'Ramesh Sharma', 'Family kirana that every pilgrim lodge buys from.'],
+      ['distributor', 'Temple Road Distributors', 'Mahesh Gupta', 'Supplies shops along the parikrama route.'],
+      ['petrol', 'Highway Pilgrim Stop', 'Suresh Patil', 'Buses stop here on the way to the temple.'],
+      ['supermarket', 'Mangal Supermarket', 'Priya Menon', 'Only modern store in town. Families shop on weekends.'],
+      ['school', 'Vidya Mandir School', 'Dr. Meera Iyer', 'Large school; canteen run by the trust.'],
+      ['sweet', 'Prasad Gift House', 'Hari Prasad', 'Sells gift hampers to pilgrims. Wants premium packs.'],
+      ['mall', 'Teerth Plaza Kiosk', 'Neha Kapoor', 'Kiosk in the new pilgrim shopping plaza.'],
+      ['kirana', 'Ghat Corner Store', 'Imran Qureshi', 'Small shop at the river ghat; crowds at dawn.'],
+      ['cafe', 'Dharamshala Café', 'Arjun Nair', 'Café attached to a big pilgrim lodge.'],
+      ['gym', 'Yoga & Fitness Centre', 'Rohan Desai', 'Yoga retreat visitors; health-conscious.'],
+      ['petrol', 'Bypass Fuel Mart', 'Vikram Singh', 'New pump on the bypass road.'],
+    ],
+  },
+  {
+    id: 'tech', name: 'Tech Suburb', character: 'Offices, malls and gyms', invites: 'Premium, mindful snacks, supermarkets', color: '#3F5FA8',
+    customers: [
+      ['supermarket', 'Nature’s Basket Plus', 'Priya Menon', 'Premium supermarket next to the IT park.'],
+      ['cafe', 'Byte Café', 'Arjun Nair', 'Office crowd café; meetings all day.'],
+      ['kirana', 'Tech Park Daily Needs', 'Ramesh Sharma', 'Kirana serving the PG accommodations.'],
+      ['petrol', 'Ring Road Fuel & Shop', 'Suresh Patil', 'Commuter stop on the ring road.'],
+      ['gym', 'Cult Fit Studio', 'Rohan Desai', 'Young professionals before and after work.'],
+      ['distributor', 'Metro Wholesale', 'Mahesh Gupta', 'Supplies office pantries and small stores.'],
+      ['mall', 'Phoenix Mall Kiosk', 'Neha Kapoor', 'Prime spot in the mall that opens next month.'],
+      ['supermarket', 'Gourmet Galleria', 'Kavya Reddy', 'High-end grocery; imported brands on every shelf.'],
+      ['cafe', 'Corporate Pantry Co.', 'Kabir Shah', 'Runs pantries in six office towers.'],
+      ['gym', 'Anytime Fitness Hub', 'Vikram Singh', 'Open 24 hours; snack counter by the door.'],
+      ['sweet', 'Modern Mithai Studio', 'Gopal Agarwal', 'Designer sweets for corporate gifting.'],
+      ['school', 'Global International School', 'Dr. Meera Iyer', 'Expensive school; parents care about health.'],
+    ],
+  },
+  {
+    id: 'market', name: 'Market Town', character: 'Wholesale and a dense kirana network', invites: 'Coverage, schemes, volume', color: '#B4532A',
+    customers: [
+      ['distributor', 'Bansal Wholesale Mandi', 'Mahesh Gupta', 'Biggest wholesaler; sets prices for the whole market.'],
+      ['kirana', 'Ganesh Kirana', 'Ramesh Sharma', 'Corner store at the vegetable market.'],
+      ['kirana', 'Patel Provision', 'Imran Qureshi', 'Serves the cloth market traders.'],
+      ['petrol', 'Bus Stand Fuel Shop', 'Suresh Patil', 'Next to the bus stand; buses all day.'],
+      ['sweet', 'Halwai Chowk Sweets', 'Gopal Agarwal', 'Famous for festival boxes.'],
+      ['school', 'Govt. Higher Secondary School', 'Dr. Meera Iyer', 'Large school; strict about promotions.'],
+      ['distributor', 'Jain Brothers Distributors', 'Vikram Singh', 'Rival wholesaler; never stocked us.'],
+      ['supermarket', 'Reliance Smart Point', 'Priya Menon', 'First modern store; opening soon.'],
+      ['kirana', 'Station Road Stores', 'Ramesh Iyer', 'Busy shop near the railway station.'],
+      ['kirana', 'Haat Bazaar Store', 'Salim Khan', 'Weekly-market shop with a loyal crowd.'],
+      ['cafe', 'Chai Point Junction', 'Arjun Nair', 'Busy tea stall chain; three outlets.'],
+      ['petrol', 'Bypass Fuel Stop', 'Kabir Shah', 'New truckers’ stop on the bypass.'],
+    ],
+  },
+  {
+    id: 'coastal', name: 'Coastal Town', character: 'Tourists, resorts and weekends', invites: 'Premium gifting, seasonality', color: '#2B7A99',
+    customers: [
+      ['mall', 'Beach Road Kiosk', 'Neha Kapoor', 'Kiosk on the beach promenade.'],
+      ['cafe', 'Sunset Shack Café', 'Arjun Nair', 'Beach café; tourists all evening.'],
+      ['kirana', 'Fishermen’s Colony Store', 'Ramesh Sharma', 'Local families; small packs only.'],
+      ['supermarket', 'Coast Mart', 'Priya Menon', 'Where resorts buy their supplies.'],
+      ['petrol', 'Coastal Highway Fuel', 'Suresh Patil', 'Weekend traffic from the city.'],
+      ['sweet', 'Goa Bakery & Sweets', 'Gopal Agarwal', 'Famous bakery; tourists buy gift boxes.'],
+      ['cafe', 'Resort Lobby Store', 'Kabir Shah', 'Gift shop inside the biggest resort.'],
+      ['mall', 'Lighthouse Market Kiosk', 'Kavya Reddy', 'New tourist market next to the lighthouse.'],
+      ['gym', 'Surf & Yoga Club', 'Rohan Desai', 'Surfers and yoga tourists.'],
+      ['kirana', 'Harbour Corner Store', 'Imran Qureshi', 'Harbour workers and ferry passengers.'],
+      ['distributor', 'Konkan Distributors', 'Mahesh Gupta', 'Supplies villages along the coast.'],
+      ['school', 'Coastal Public School', 'Dr. Meera Iyer', 'Big school; annual sports day draws parents.'],
+    ],
+  },
+  {
+    id: 'industrial', name: 'Industrial Town', character: 'Factory canteens and shift workers', invites: 'Value packs, kirana stores', color: '#5E6B3A',
+    customers: [
+      ['kirana', 'Shift Gate Kirana', 'Ramesh Sharma', 'Outside Gate 2; rush at every shift change.'],
+      ['distributor', 'Industrial Area Suppliers', 'Mahesh Gupta', 'Supplies canteens and labour colonies.'],
+      ['school', 'Tata Steel Works Canteen', 'Dr. Meera Iyer', 'Feeds 3,000 workers a day.'],
+      ['petrol', 'Truck Terminal Fuel', 'Suresh Patil', 'Truckers and night-shift workers.'],
+      ['kirana', 'Labour Colony Store', 'Imran Qureshi', 'Families of workers; very price-sensitive.'],
+      ['supermarket', 'Township Supermarket', 'Priya Menon', 'Managers’ township; better incomes.'],
+      ['school', 'New Auto Plant Canteen', 'Vikram Singh', 'New plant hiring 2,000 workers soon.'],
+      ['kirana', 'Railway Colony Kirana', 'Salim Khan', 'Railway quarters; steady families.'],
+      ['gym', 'Workers’ Sports Club', 'Rohan Desai', 'Football and kabaddi club for young workers.'],
+      ['sweet', 'Township Sweets', 'Gopal Agarwal', 'Bonus-time gifting from managers.'],
+      ['distributor', 'Highway Cash & Carry', 'Kabir Shah', 'Big cash-and-carry on the highway.'],
+      ['cafe', 'Shift Break Café', 'Arjun Nair', 'Small café for supervisors.'],
+    ],
+  },
+];
+
+// Rivals: fixed computer brands. Every town faces one of each style.
+const RIVALS = [
+  { id: 'chocozing', name: 'ChocoZing', style: 'Price fighter', blurb: 'Cuts prices and floods kirana stores.' },
+  { id: 'velvetta', name: 'Velvetta', style: 'Brand builder', blurb: 'Big premium brand; loud advertising.' },
+  { id: 'quickbite', name: 'QuickBite', style: 'Fast follower', blurb: 'Copies whatever works, one quarter later.' },
+];
+
+// ----------------------------------------------------------------------------- news cards
+// test: when a team counts as having spotted an opportunity or handled a threat.
+// effect: what happens to sales of the matching customers (tag, 'focus' or 'all'): gain when spotted, loss when missed.
+const SHARED_NEWS = {
+  1: [
+    { id: 'viral', title: 'A chocolate-snack trend is going viral', text: 'Short videos of “chocolate + chai” are trending with young people across the state.', img: 'news/viral-trend.png', kind: 'opportunity',
+      test: { coins: { activity: 'digital', min: 15 } }, effect: { tag: 'youth', gain: 0.10 },
+      spotted: 'You rode the trend online and young shoppers came looking for us.', missed: 'The trend came and went without us. Digital was the door.' },
+  ],
+  2: [
+    { id: 'copy', title: 'QuickBite copies your best activity', text: 'Our rival QuickBite has started doing exactly what worked for you last quarter, in the same stores.', img: 'news/rival-van.png', kind: 'threat',
+      test: { reduceCopied: { max: 25 } }, effect: { tag: 'focus', loss: 0.06 },
+      spotted: 'You moved your effort before the copy bit hard.', missed: 'You kept pouring coins into the copied activity, and it gave less each time.' },
+  ],
+  3: [
+    { id: 'launch', title: 'Cacao Nation launches Nourish Cacao', text: 'A healthy cocoa snack bar is now available. Which of your customers should get it first?', img: 'products/nourish-cacao.png', kind: 'opportunity',
+      test: { nourish: { minFit: 0.8 } }, effect: { nourishFit: true, gain: 0.12 },
+      spotted: 'You placed Nourish Cacao where health-minded shoppers already were.', missed: 'Nourish Cacao went to stores where nobody was looking for it.' },
+    { id: 'festival', title: 'Festival season is coming', text: 'Diwali is six weeks away. Families are planning gifts and sweets.', img: 'news/festival-season.png', kind: 'opportunity',
+      test: { mixCount: { mix: 'premium', min: 2 } }, effect: { tag: 'premium', gain: 0.12 },
+      spotted: 'You pushed premium and gift packs into the festival rush.', missed: 'Festival shoppers wanted gifts; our shelves showed everyday bars.' },
+  ],
+  4: [
+    { id: 'rule', title: 'New rule: no promotions near schools', text: 'From this quarter, no sampling or events within 100 metres of any school.', img: 'news/new-rule-notice.png', kind: 'threat',
+      test: { avoid: { tag: 'school', activities: ['sampling', 'event'], max: 10 } }, effect: { tag: 'school', loss: 0.15 },
+      spotted: 'You changed the school plan in time and stayed within the rule.', missed: 'You kept promoting at a school. It was stopped and cost goodwill.' },
+  ],
 };
 
-// Territories. demandIndex × segment mix = demand in thousand units per round.
-// startShare = our share of branded category sales. budget in BC per round.
-const TERRITORIES = [
-  { id: 'A', name: 'Territory A – Mature & Defended', archetype: 'Mature & Defended', demandIndex: 120, growth: 0.03, startShare: 0.24,
-    puzzle: 'Defend core, improve mix and margin, find new occasions', opportunity: 'Premium mix and new occasions',
-    mix: { VAL: 0.32, IND: 0.24, YNG: 0.18, GIF: 0.14, MND: 0.12 },
-    segGrowth: { VAL: 0.01, IND: 0.04, YNG: 0.03, GIF: 0.05, MND: 0.07 },
-    awareness: 0.78, preference: 0.5, trust: 0.66,
-    distribution: { GT: 0.78, MT: 0.72, EC: 0.45, CV: 0.66, OG: 0.4 },
-    skuSupport: { CLASSIC: 'defend', CRISP: 'defend', DARK: 'defend', MINI: 'defend', BOX: 'test', NOURISH: 'test' },
-    promoHistory: 5, priceSensMult: 1.0,
-    competitors: [
-      { name: 'RoyalCocoa', archetype: 'BRAND_BUILDER', budget: 3, strongest: true },
-      { name: 'Choco Saver', archetype: 'PRICE_FIGHTER', budget: 2 },
-      { name: 'SnackHub', archetype: 'FAST_FOLLOWER', budget: 2 },
-    ] },
-  { id: 'B', name: 'Territory B – Emerging Growth', archetype: 'Emerging Growth', demandIndex: 80, growth: 0.09, startShare: 0.16,
-    puzzle: 'Build awareness and distribution without overinvesting', opportunity: 'Availability and awareness',
-    mix: { VAL: 0.34, IND: 0.16, YNG: 0.28, GIF: 0.1, MND: 0.12 },
-    segGrowth: { VAL: 0.07, IND: 0.08, YNG: 0.12, GIF: 0.08, MND: 0.1 },
-    awareness: 0.46, preference: 0.44, trust: 0.6,
-    distribution: { GT: 0.5, MT: 0.35, EC: 0.3, CV: 0.4, OG: 0.2 },
-    skuSupport: { CLASSIC: 'grow', CRISP: 'defend', DARK: 'test', MINI: 'defend', BOX: 'test', NOURISH: 'deprioritise' },
-    promoHistory: 5, priceSensMult: 1.05,
-    competitors: [
-      { name: 'MegaSweets', archetype: 'CHANNEL_CAPTAIN', budget: 3, strongest: true },
-      { name: 'Choco Saver', archetype: 'PRICE_FIGHTER', budget: 2 },
-      { name: 'BeanCraft', archetype: 'NICHE_SPECIALIST', niche: 'IND', budget: 1 },
-    ] },
-  { id: 'C', name: 'Territory C – Promotion-Heavy Battle', archetype: 'Promotion-Heavy Battle', demandIndex: 105, growth: 0.04, startShare: 0.2,
-    puzzle: 'Avoid destructive price war; build value and distinction', opportunity: 'Reduce discount dependence',
-    mix: { VAL: 0.38, IND: 0.18, YNG: 0.22, GIF: 0.1, MND: 0.12 },
-    segGrowth: { VAL: 0.02, IND: 0.05, YNG: 0.05, GIF: 0.04, MND: 0.07 },
-    awareness: 0.68, preference: 0.42, trust: 0.58,
-    distribution: { GT: 0.7, MT: 0.65, EC: 0.4, CV: 0.6, OG: 0.3 },
-    skuSupport: { CLASSIC: 'grow', CRISP: 'grow', DARK: 'test', MINI: 'defend', BOX: 'test', NOURISH: 'deprioritise' },
-    promoHistory: 15, priceSensMult: 1.25,
-    competitors: [
-      { name: 'Choco Saver', archetype: 'PRICE_FIGHTER', budget: 3, strongest: true },
-      { name: 'MegaSweets', archetype: 'CHANNEL_CAPTAIN', budget: 2 },
-      { name: 'SnackHub', archetype: 'FAST_FOLLOWER', budget: 2 },
-    ] },
-  { id: 'D', name: 'Territory D – Premium White Space', archetype: 'Premium White Space', demandIndex: 90, growth: 0.06, startShare: 0.18,
-    puzzle: 'Grow premium mix while controlling inventory risk', opportunity: 'Gifting and premium assortment',
-    mix: { VAL: 0.24, IND: 0.24, YNG: 0.14, GIF: 0.24, MND: 0.14 },
-    segGrowth: { VAL: 0.02, IND: 0.07, YNG: 0.04, GIF: 0.09, MND: 0.08 },
-    awareness: 0.6, preference: 0.46, trust: 0.64,
-    distribution: { GT: 0.6, MT: 0.6, EC: 0.45, CV: 0.5, OG: 0.35 },
-    skuSupport: { CLASSIC: 'defend', CRISP: 'defend', DARK: 'test', MINI: 'defend', BOX: 'test', NOURISH: 'test' },
-    promoHistory: 5, priceSensMult: 0.85,
-    competitors: [
-      { name: 'Maison Truffe', archetype: 'NICHE_SPECIALIST', niche: 'GIF', budget: 3, strongest: true },
-      { name: 'RoyalCocoa', archetype: 'BRAND_BUILDER', budget: 2 },
-      { name: 'Choco Saver', archetype: 'PRICE_FIGHTER', budget: 1 },
-    ] },
-  { id: 'E', name: 'Territory E – Portfolio Imbalance', archetype: 'Portfolio Imbalance', demandIndex: 100, growth: 0.05, startShare: 0.22,
-    puzzle: 'Broaden portfolio productivity and reduce dependence', opportunity: 'Broaden portfolio contribution',
-    mix: { VAL: 0.34, IND: 0.2, YNG: 0.2, GIF: 0.12, MND: 0.14 },
-    segGrowth: { VAL: 0.02, IND: 0.06, YNG: 0.06, GIF: 0.05, MND: 0.09 },
-    awareness: 0.7, preference: 0.48, trust: 0.62,
-    distribution: { GT: 0.75, MT: 0.55, EC: 0.35, CV: 0.6, OG: 0.25 },
-    skuSupport: { CLASSIC: 'grow', CRISP: 'deprioritise', DARK: 'deprioritise', MINI: 'test', BOX: 'deprioritise', NOURISH: 'deprioritise' },
-    promoHistory: 8, priceSensMult: 1.0,
-    competitors: [
-      { name: 'SnackHub', archetype: 'FAST_FOLLOWER', budget: 3, strongest: true },
-      { name: 'RoyalCocoa', archetype: 'BRAND_BUILDER', budget: 2 },
-      { name: 'PureBite', archetype: 'NICHE_SPECIALIST', niche: 'MND', budget: 1 },
-    ] },
-  // Sixth territory added so six teams can play (Appendix B: "provision for a sixth territory").
-  { id: 'F', name: 'Territory F – Digital-First Frontier', archetype: 'Digital-First Frontier', demandIndex: 85, growth: 0.08, startShare: 0.15,
-    puzzle: 'Win online and on-the-go without buying share with discounts', opportunity: 'Quick-commerce reach and young/mindful segments',
-    mix: { VAL: 0.24, IND: 0.18, YNG: 0.3, GIF: 0.1, MND: 0.18 },
-    segGrowth: { VAL: 0.03, IND: 0.06, YNG: 0.11, GIF: 0.05, MND: 0.11 },
-    awareness: 0.5, preference: 0.45, trust: 0.6,
-    distribution: { GT: 0.45, MT: 0.5, EC: 0.4, CV: 0.55, OG: 0.25 },
-    skuSupport: { CLASSIC: 'defend', CRISP: 'defend', DARK: 'test', MINI: 'defend', BOX: 'deprioritise', NOURISH: 'test' },
-    promoHistory: 10, priceSensMult: 1.1,
-    competitors: [
-      { name: 'ZapSnack', archetype: 'PRICE_FIGHTER', budget: 3, strongest: true },
-      { name: 'SnackHub', archetype: 'FAST_FOLLOWER', budget: 2 },
-      { name: 'PureBite', archetype: 'NICHE_SPECIALIST', niche: 'MND', budget: 2 },
-    ] },
-];
-
-// Event deck. Each event states its affected segment/channel/SKU, magnitude and duration.
-const EVENTS = {
-  NONE: { id: 'NONE', title: 'Market briefing – no disruption', text: 'Conditions follow the territory trend. Use this round to diagnose and position.', effects: {} },
-  VIRAL_TREND: { id: 'VIRAL_TREND', title: 'Viral snack trend', text: 'A social-media snacking trend lifts Young Snack Explorers demand by 15% this round and next. Real opportunity or temporary noise?', effects: { segDemand: { YNG: 0.15 }, duration: 2 } },
-  FESTIVAL: { id: 'FESTIVAL', title: 'Festival demand surge + cocoa cost rise', text: 'Festival season: Gifting & Premium demand +40% and Indulgence +10% this round. Cocoa prices push COGS of Dark 70 and Celebration Box up 8% from now on. Can supply and channels fulfil the surge?', effects: { segDemand: { GIF: 0.4, IND: 0.1 }, cogs: { DARK: 0.08, BOX: 0.08 }, duration: 1 } },
-  CONSUMER_SHIFT: { id: 'CONSUMER_SHIFT', title: 'The Consumer Shift', text: 'Mindful Choice demand jumps 25% and keeps growing; Value Seekers soften 5%. Small formats gain appeal (Mini Moments and portion packs fit better). Shoppers respond 40% less to discounts (promotion fatigue). A competitor launches a mindful-choice product.', effects: { segDemand: { MND: 0.25, VAL: -0.05 }, permanentGrowth: { MND: 0.05 }, fitShift: { MINI: { MND: 0.08, YNG: 0.04 }, NOURISH: { MND: 0.05 } }, promoFatigue: 0.4, competitorLaunch: 'MND', duration: 99 } },
-  CONSOLIDATION: { id: 'CONSOLIDATION', title: 'Retailer consolidation + supply disruption', text: 'Modern Trade chains merge: Modern Trade channel cost +3 points and our MT distribution falls 8% unless supported. A packaging supply disruption cuts production capacity by 15% this round. Which SKUs and channels get priority?', effects: { channelCost: { MT: 0.03 }, distributionShock: { MT: -0.08 }, capacity: -0.15, duration: 1 } },
-  RAW_MATERIAL: { id: 'RAW_MATERIAL', title: 'Raw material cost increase', text: 'Sugar and cocoa costs push COGS of all SKUs up 6% from now on.', effects: { cogsAll: 0.06, duration: 99 } },
-  PROMO_FATIGUE: { id: 'PROMO_FATIGUE', title: 'Promotion fatigue', text: 'Shoppers respond 40% less to discounts.', effects: { promoFatigue: 0.4, duration: 99 } },
-};
-const DEFAULT_EVENT_SCHEDULE = { 1: 'NONE', 2: 'VIRAL_TREND', 3: 'FESTIVAL', 4: 'CONSUMER_SHIFT', 5: 'CONSOLIDATION' };
-
-const ROUNDS = [
-  { n: 1, day: 'Day 1', title: 'Diagnose & Position', theme: 'Understand territory and set strategic position', output: 'Diagnosis and first allocation' },
-  { n: 2, day: 'Day 1', title: 'The 2X Mandate', theme: 'Translate ambition into focused growth thesis', output: 'Segment, SKU and investment choices' },
-  { n: 3, day: 'Day 2', title: 'Compete & Execute', theme: 'Deliver plan while competitors respond', output: 'Execution results and response' },
-  { n: 4, day: 'Day 2', title: 'The Consumer Shift', theme: 'Respond to market disruption', output: 'Adapted strategy and portfolio' },
-  { n: 5, day: 'Day 3', title: 'Build Beyond', theme: 'Build sustainable growth engine', output: 'Final result and 30/60/90-day roadmap' },
-];
-
-// Engine coefficients (bounded, configurable).
-const COEF = {
-  weights: { fit: 0.22, price: 0.18, awareness: 0.14, preference: 0.2, availability: 0.16, campaign: 0.1 },
-  temperature: 0.11,
-  outsideGap: 0.22,           // outside/unmet option sits this far below the market average attractiveness
-  maxShare: 0.6,
-  awarenessK: 0.11, awarenessDecay: 0.06, reachThreshold: 4.5, excessReachValue: 0.25,
-  wearOutRepeat: 0.8, creativeRefreshCost: 4,
-  prefK: 0.06, prefDecay: 0.05, prefAnchor: 0.4,
-  engagementK: 0.07,
-  distK: 0.05, distDecay: 0.025,
-  visK: 0.09, visDecay: 0.3, visFloor: 0.3,
-  capabilityK: 0.07, capabilityDecay: 0.06,
-  promoDependenceGain: 1.4, promoDependenceDecay: 0.35,
-  holdingCost: 0.04,
-  fixedCostShare: 0.11,       // of baseline net revenue
-  innovationComplexityCost: 1.5,
-  capacityExpansionCost: 15, capacityExpansionGain: 0.12,
-  baseCapacityMultiple: 1.35,
-  growthPerRound: 0.5,        // each round is roughly half a year of the stated annual growth
-  startInventoryWeeks: 0.18,
-  startCashShare: 0.3,
-  budgetShare: 0.15,          // of baseline net revenue
-  priceChangeOptions: [-10, -5, 0, 5, 10],
-  promoOptions: [0, 5, 10, 15, 20],
-  capPricePremium: 0.12,
+// Mid-quarter flash news (Q2–Q4), shown at the pulse.
+const FLASH_NEWS = {
+  2: { id: 'fair', title: 'Flash: town fair in month 3', text: 'The town has announced a three-day fair next month. Stalls are still available.', img: 'news/town-fair.png', kind: 'opportunity',
+    test: { any: [{ coins: { activity: 'event', min: 15 } }, { idea: ['event'] }] }, effect: { tag: 'all', gain: 0.05 },
+    spotted: 'You took a stall at the fair and met thousands of families.', missed: 'The fair drew the whole town. We were not there.' },
+  3: { id: 'pricecut', title: 'Flash: ChocoZing cuts prices at kirana stores', text: 'ChocoZing is offering kirana owners an extra 5% margin this month.', img: 'news/rival-van.png', kind: 'threat',
+    test: { any: [{ coins: { activity: 'scheme', min: 10 } }, { coins: { activity: 'visits', min: 15 } }] }, effect: { tag: 'kirana', loss: 0.10 },
+    spotted: 'You defended your kirana stores with visits and a fair scheme.', missed: 'ChocoZing’s offer pulled kirana shelves away from us.' },
+  4: { id: 'monsoon', title: 'Flash: heavy rain slows the markets', text: 'An unseasonal storm keeps shoppers at home for two weeks.', img: 'news/monsoon-rain.png', kind: 'threat',
+    test: { any: [{ coins: { activity: 'digital', min: 15 } }, { coins: { activity: 'visits', min: 15 } }] }, effect: { tag: 'all', loss: 0.04 },
+    spotted: 'You reached shoppers at home through delivery apps and kept stores stocked.', missed: 'With footfall down, we had no way to reach shoppers at home.' },
 };
 
-const BUSINESS_WEIGHTS = [
-  { id: 'growth', label: 'Incremental business growth', weight: 25, rewards: 'Growth versus own baseline' },
-  { id: 'potential', label: 'Growth versus territory potential', weight: 20, rewards: 'Capturing realistic opportunity' },
-  { id: 'profit', label: 'Profitability and cash discipline', weight: 15, rewards: 'Contribution, margin and working capital' },
-  { id: 'brand', label: 'Brand and portfolio health', weight: 15, rewards: 'Awareness, preference, repeat and portfolio balance' },
-  { id: 'channel', label: 'Consumer and channel development', weight: 10, rewards: 'Segment penetration, availability and distribution quality' },
-  { id: 'effectiveness', label: 'Budget effectiveness', weight: 10, rewards: 'Incremental value per unit of spend' },
-  { id: 'adaptation', label: 'Adaptation and resilience', weight: 5, rewards: 'Response to competitors and market events' },
-];
-const LEADERSHIP_WEIGHTS = [
-  { id: 'diagnosis', label: 'Diagnosis', weight: 20, evidence: 'Identifies the real growth constraint using data' },
-  { id: 'focus', label: 'Strategic focus', weight: 20, evidence: 'Coherent choices and explicit trade-offs' },
-  { id: 'differentiation', label: 'Differentiation', weight: 15, evidence: 'Credible way to win beyond imitation' },
-  { id: 'execution', label: 'Execution discipline', weight: 20, evidence: 'Feasible, sequenced delivery' },
-  { id: 'learning', label: 'Learning agility', weight: 15, evidence: 'Adapts intelligently to evidence' },
-  { id: 'leadership', label: 'Team leadership', weight: 10, evidence: 'Role clarity, debate and accountability' },
-];
+// Town news: the same pattern everywhere – Q1 opportunity, Q2 opportunity, Q3 threat, Q4 opportunity.
+const TOWN_NEWS = {
+  college: {
+    1: { id: 'exams', title: 'Exam season at the college', text: 'Students are studying late for six weeks. Cafés and hostel shops stay open till 2 a.m.', img: 'news/exam-season.png', kind: 'opportunity',
+      test: { focusTag: { tag: 'youth', mix: 'everyday', min: 1 } }, effect: { tag: 'youth', gain: 0.12 },
+      spotted: 'Everyday snacks reached students during the late-night exam weeks.', missed: 'Students snacked all night during exams, mostly on other brands.' },
+    2: { id: 'fest', title: 'College fest next month', text: 'The annual fest brings 10,000 students and visitors over three days.', img: 'news/town-fair.png', kind: 'opportunity',
+      test: { any: [{ coins: { activity: 'event', min: 15 } }, { idea: ['event', 'school'] }] }, effect: { tag: 'youth', gain: 0.12 },
+      spotted: 'Our stall at the college fest put Cacao Nation in 10,000 hands.', missed: 'The fest came and went without a Cacao Nation stall.' },
+    3: { id: 'cafechain', title: 'A rival café chain opens near campus', text: 'Velvetta has opened a branded café with its own chocolate range.', img: 'news/rival-van.png', kind: 'threat',
+      test: { focusTag: { tag: 'cafe', min: 1 } }, effect: { tag: 'cafe', loss: 0.15 },
+      spotted: 'You protected your café customers before Velvetta could win them.', missed: 'Our cafés were left alone and Velvetta took their counters.' },
+    4: { id: 'hostel', title: 'New hostel block opens: 800 students', text: 'A new hostel opens beside campus; its shop is still choosing suppliers.', img: 'news/exam-season.png', kind: 'opportunity',
+      test: { focusProspect: { tag: 'kirana', min: 1 } }, effect: { tag: 'kirana', gain: 0.10 },
+      spotted: 'You signed the new hostel shop before anyone else.', missed: 'The new hostel shop chose another brand.' },
+  },
+  temple: {
+    1: { id: 'pilgrim', title: 'Pilgrim season begins', text: 'Two lakh pilgrims are expected over the next three months.', img: 'news/festival-season.png', kind: 'opportunity',
+      test: { focusTag: { tag: 'gifting', min: 1 } }, effect: { tag: 'gifting', gain: 0.12 },
+      spotted: 'Gift shops on the temple road sold our boxes to pilgrims.', missed: 'Pilgrims bought gifts all season, but not ours.' },
+    2: { id: 'jatra', title: 'Temple fair (jatra) next month', text: 'The annual jatra fills the town for a week.', img: 'news/town-fair.png', kind: 'opportunity',
+      test: { any: [{ coins: { activity: 'event', min: 15 } }, { idea: ['event', 'community'] }] }, effect: { tag: 'all', gain: 0.07 },
+      spotted: 'We were part of the jatra, and the whole town saw us.', missed: 'The jatra was the biggest week of the year, and we missed it.' },
+    3: { id: 'cheapgift', title: 'ChocoZing launches cheap gift packs', text: 'ChocoZing is pushing low-price gift packs into sweet shops.', img: 'news/rival-van.png', kind: 'threat',
+      test: { all: [{ focusTag: { tag: 'gifting', min: 1 } }, { any: [{ coins: { activity: 'visits', min: 15 } }, { coins: { activity: 'display', min: 15 } }] }] }, effect: { tag: 'gifting', loss: 0.15 },
+      spotted: 'You held the sweet-shop shelves with visits and displays.', missed: 'Cheap gift packs pushed our boxes to the back shelf.' },
+    4: { id: 'wedding', title: 'Wedding season', text: 'Over 300 weddings are booked in the next two months.', img: 'news/festival-season.png', kind: 'opportunity',
+      test: { mixCount: { mix: 'premium', min: 2 } }, effect: { tag: 'premium', gain: 0.12 },
+      spotted: 'Wedding families bought our premium boxes as return gifts.', missed: 'Wedding gifting went to other brands.' },
+  },
+  tech: {
+    1: { id: 'mall', title: 'A new mall opens next month', text: 'Phoenix Mall opens with 120 stores. Its kiosks are signing suppliers now.', img: 'news/new-mall-opening.png', kind: 'opportunity',
+      test: { focusProspect: { tag: 'mall', min: 1 } }, effect: { tag: 'mall', gain: 0.15, progress: 0.5 },
+      spotted: 'You were first through the door at the new mall.', missed: 'The new mall signed other brands while we were busy elsewhere.' },
+    2: { id: 'wellness', title: 'Office wellness week', text: 'IT companies are running a wellness week; snack counters want healthy options.', img: 'news/school-sports-day.png', kind: 'opportunity',
+      test: { all: [{ focusTag: { tag: 'health', min: 1 } }, { coins: { activity: 'sampling', min: 15 } }] }, effect: { tag: 'health', gain: 0.12 },
+      spotted: 'Sampling at gyms and cafés during wellness week paid off.', missed: 'Wellness week came and went without us at the snack counters.' },
+    3: { id: 'margin', title: 'Supermarket chain demands higher margin', text: 'The big supermarkets say they will cut shelf space unless brands pay more.', img: 'news/new-rule-notice.png', kind: 'threat',
+      test: { all: [{ focusTag: { tag: 'modern', min: 1 } }, { any: [{ coins: { activity: 'visits', min: 10 } }, { coins: { activity: 'scheme', min: 10 } }] }] }, effect: { tag: 'modern', loss: 0.15 },
+      spotted: 'You negotiated with the supermarkets and kept your shelf space.', missed: 'Supermarkets cut our shelf space while we looked elsewhere.' },
+    4: { id: 'corporate', title: 'Year-end corporate gifting', text: 'Companies are ordering gift boxes for 40,000 employees.', img: 'products/festive-hamper.png', kind: 'opportunity',
+      test: { mixCount: { mix: 'premium', min: 2 } }, effect: { tag: 'premium', gain: 0.12 },
+      spotted: 'Corporate gift orders came to our premium range.', missed: 'Corporate gifting orders went to Velvetta.' },
+  },
+  market: {
+    1: { id: 'wholesale', title: 'The wholesale market expands', text: 'A new wholesale lane opens; 60 more retailers will buy here every week.', img: 'stores/distributor-godown.png', kind: 'opportunity',
+      test: { focusTag: { tag: 'wholesale', min: 1 } }, effect: { tag: 'wholesale', gain: 0.12 },
+      spotted: 'Your wholesalers carried us into 60 new shops.', missed: 'New retailers stocked up through wholesalers that did not push us.' },
+    2: { id: 'haat', title: 'Weekly haat moves to main road', text: 'The weekly market moves to the main road, right past our kirana stores.', img: 'news/town-fair.png', kind: 'opportunity',
+      test: { any: [{ coins: { activity: 'event', min: 15 } }, { coins: { activity: 'display', min: 20 } }, { idea: ['event', 'community'] }] }, effect: { tag: 'kirana', gain: 0.10 },
+      spotted: 'Haat shoppers saw us on every shelf along the main road.', missed: 'Haat crowds walked past shelves with no Cacao Nation display.' },
+    3: { id: 'undercut', title: 'ChocoZing undercuts at kirana stores', text: 'ChocoZing is selling at 10% below our price through wholesalers.', img: 'news/rival-van.png', kind: 'threat',
+      test: { all: [{ focusTag: { tag: 'kirana', min: 1 } }, { coins: { activity: 'scheme', min: 15 } }] }, effect: { tag: 'kirana', loss: 0.12 },
+      spotted: 'A smart scheme kept our kirana stores loyal.', missed: 'Kirana stores switched to the cheaper brand.' },
+    4: { id: 'busstand', title: 'New retailer cluster at the bus stand', text: 'Twenty new shops open at the rebuilt bus stand.', img: 'stores/petrol-pump-shop.png', kind: 'opportunity',
+      test: { focusProspect: { min: 1, mix: 'everyday' } }, effect: { tag: 'focus', gain: 0.08 },
+      spotted: 'You opened new accounts while the shops were choosing.', missed: 'The new shops filled their shelves without us.' },
+  },
+  coastal: {
+    1: { id: 'tourist', title: 'Tourist season starts', text: 'Hotels are fully booked for the next three months.', img: 'stores/mall-kiosk.png', kind: 'opportunity',
+      test: { mixCount: { mix: 'premium', min: 1, tag: 'premium' } }, effect: { tag: 'premium', gain: 0.12 },
+      spotted: 'Tourists found our premium range where they shop.', missed: 'Tourists wanted something special; we offered everyday bars.' },
+    2: { id: 'beachfest', title: 'Beach festival next month', text: 'Music, food stalls and 20,000 visitors on the beach.', img: 'news/town-fair.png', kind: 'opportunity',
+      test: { any: [{ coins: { activity: 'event', min: 15 } }, { idea: ['event'] }] }, effect: { tag: 'all', gain: 0.07 },
+      spotted: 'Our beach-festival stall was the sweetest spot on the sand.', missed: 'The beach festival had every brand but ours.' },
+    3: { id: 'heat', title: 'A heat wave hits small shops', text: 'Chocolate is melting on shelves in shops without cooling.', img: 'news/monsoon-rain.png', kind: 'threat',
+      test: { coins: { activity: 'visits', min: 15 } }, effect: { tag: 'kirana', loss: 0.15 },
+      spotted: 'Extra visits kept stock fresh and moved it to cool shelves.', missed: 'Melted stock came back as returns.' },
+    4: { id: 'xmas', title: 'Christmas and New Year tourists', text: 'The biggest tourist fortnight of the year is coming.', img: 'products/festive-hamper.png', kind: 'opportunity',
+      test: { mixCount: { mix: 'premium', min: 2 } }, effect: { tag: 'premium', gain: 0.12 },
+      spotted: 'Holiday tourists filled their bags with our gift packs.', missed: 'Holiday gifting went to other brands.' },
+  },
+  industrial: {
+    1: { id: 'hiring', title: 'New auto plant hires 2,000 workers', text: 'The new plant opens its canteen next month and is choosing suppliers.', img: 'news/new-mall-opening.png', kind: 'opportunity',
+      test: { focusProspect: { tag: 'school', min: 1 } }, effect: { tag: 'school', gain: 0.12, progress: 0.5 },
+      spotted: 'You signed the new plant canteen early.', missed: 'The new plant canteen signed another brand.' },
+    2: { id: 'sportsday', title: 'Factory sports day', text: 'All plants hold a sports day; families come too.', img: 'news/school-sports-day.png', kind: 'opportunity',
+      test: { any: [{ coins: { activity: 'event', min: 15 } }, { idea: ['event', 'community'] }] }, effect: { tag: 'all', gain: 0.07 },
+      spotted: 'Workers and families met Cacao Nation at sports day.', missed: 'Sports day happened without us.' },
+    3: { id: 'shifts', title: 'Shift change cuts canteen hours', text: 'Plants move to longer shifts; canteens open fewer hours.', img: 'news/new-rule-notice.png', kind: 'threat',
+      test: { focusTag: { tag: 'kirana', min: 2 } }, effect: { tag: 'school', loss: 0.15 },
+      spotted: 'You followed workers to the gate kiranas when canteens closed.', missed: 'Canteen sales fell and we had no cover at the gate shops.' },
+    4: { id: 'bonus', title: 'Annual bonus paid next month', text: 'Workers receive their yearly bonus; families plan treats.', img: 'products/festive-hamper.png', kind: 'opportunity',
+      test: { any: [{ mixCount: { mix: 'balanced', min: 2 } }, { mixCount: { mix: 'premium', min: 1 } }] }, effect: { tag: 'all', gain: 0.06 },
+      spotted: 'Bonus-time treats included our bigger packs.', missed: 'Bonus money went on other treats.' },
+  },
+};
+
+// Big-idea types. value = how much a well-fitting idea of this type can add (share of the 10% cap).
+const IDEA_TYPES = {
+  event: { name: 'Local event', value: 1.0 },
+  school: { name: 'School or college', value: 0.9 },
+  sampling: { name: 'Sampling drive', value: 0.7 },
+  partnership: { name: 'Partnership', value: 1.0 },
+  digital: { name: 'Digital', value: 0.8 },
+  community: { name: 'Community', value: 0.9 },
+  other: { name: 'Other', value: 0.6 },
+  none: { name: 'No idea given', value: 0 },
+};
+const IDEA_CAP = 0.10;
+
+const SCORE_WEIGHTS = { business: 60, target: 20, smart: 20 };
+const COIN_TOTAL = 100;
+const PULSE_MAX_MOVE = 20;
+const FIXED_COSTS = 9; // ₹ lakh per quarter: team, travel and the 100 Cocoa Coins
+const NATURAL_GROWTH = 0.02;
+const NATURAL_TARGET = 0.05; // the town's 'natural' quarter growth shown to teams; ambition is measured above it
+
+function townNews(townId, q) {
+  const list = [...(SHARED_NEWS[q] || [])];
+  const t = TOWN_NEWS[townId] && TOWN_NEWS[townId][q];
+  if (t) list.push({ ...t, scope: 'town' });
+  return list.map(n => ({ scope: 'shared', ...n }));
+}
 
 module.exports = {
-  ENGINE_VERSION, TOTAL_ROUNDS, SEGMENTS, SEG_IDS, SKUS, SKU_IDS, CHANNELS, CH_IDS, CHANNEL_AFFINITY,
-  MEDIA, MESSAGES, INNOVATIONS, RESEARCH, SKU_ROLES, COMPETITOR_ARCHETYPES, TERRITORIES, EVENTS,
-  DEFAULT_EVENT_SCHEDULE, ROUNDS, COEF, BUSINESS_WEIGHTS, LEADERSHIP_WEIGHTS,
+  ENGINE_VERSION, QUARTERS, ACTIVITIES, ACT_IDS, PRODUCTS, MIXES, STORE_TYPES, EXISTING_SLOTS, PROSPECT_SLOTS, TOWNS, RIVALS,
+  SHARED_NEWS, FLASH_NEWS, TOWN_NEWS, IDEA_TYPES, IDEA_CAP, SCORE_WEIGHTS, COIN_TOTAL, PULSE_MAX_MOVE, FIXED_COSTS, NATURAL_GROWTH, NATURAL_TARGET, townNews,
 };
