@@ -71,14 +71,19 @@ async function quarterScript(settings, facts) {
   if (!claudeKey(settings)) return { ...fallback, source: 'template' };
   try {
     const out = await ask(settings, `${VOICE_RULES}
-Write exactly 5 paragraphs, one per scene, 150-200 words in total:
-1 the quarter in one line (target vs achieved, % of par), 2 scorecard (sales, profit, existing vs new, premium share),
-3 what worked (best customer, new wins, the big idea's reach), 4 opportunity taken or "Oops, you missed it" (news cards),
-5 watch out next quarter (copying rival, tired activity, what is coming) ending with one question for the team; if watchOut.finalQuarter is true, make scene 5 a look back that links the lesson to their own territories instead.
+Write exactly 7 paragraphs, one per scene, 200-260 words in total, each 2-3 short sentences:
+1 the quarter in one line (quarter score, % of par; say par is what a sensible plan gets in this town),
+2 the target: promised vs delivered, and what that says (natural town growth is target.natural),
+3 scorecard (sales, profit, existing vs new customers, premium share),
+4 customers: the star customer, new wins, the big idea's reach,
+5 Cocoa Coins: where most coins went and how well they suited the chosen stores (coinFit),
+6 the news: opportunity taken, or "Oops, you missed it",
+7 one thing that went right (wentWell), one thing to fix (toFix) and one tip for next quarter (tipsForNextQuarter), ending with one question for the team; if watchOut.finalQuarter is true, end by linking the lesson to their own territories instead of next quarter.
+Plain words a new sales manager understands at once; no jargon.
 Also a headline of at most 9 words.
 ${settings.narrationLanguage === 'hinglish' ? 'Write in natural Hinglish (Roman script), mostly English with everyday Hindi phrases.' : ''}
-Reply with JSON only: {"headline": "...", "scenes": ["...", "...", "...", "...", "..."]}`, JSON.stringify(facts), { maxTokens: 1500 });
-    if (!Array.isArray(out.scenes) || out.scenes.length !== 5) throw new Error('Wrong scene count');
+Reply with JSON only: {"headline": "...", "scenes": ["...", "...", "...", "...", "...", "...", "..."]}`, JSON.stringify(facts), { maxTokens: 2000 });
+    if (!Array.isArray(out.scenes) || out.scenes.length !== 7) throw new Error('Wrong scene count');
     return { headline: String(out.headline).slice(0, 120), scenes: out.scenes.map(s => String(s).slice(0, 900)), source: 'claude' };
   } catch (e) {
     return { ...fallback, source: 'template', error: e.message };

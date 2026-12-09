@@ -1,5 +1,7 @@
 // Player screen: town, the five decisions, the mid-quarter pulse, reports.
 let META, ME, D = null, step = 0, tab = 'quarter', lastKey = '';
+// Bold targets get backing (same rule as the server's coinBudget): 0–14% → 100 coins, +15 per 5 points, up to 160.
+const budget = t => Math.min(160, 100 + 15 * Math.max(0, Math.floor((Number(t) - 10) / 5)));
 const STEPS = ['Target', 'Customers', 'Product mix', 'Cocoa Coins', 'Big idea', 'Review & lock'];
 const key = () => `bt-draft-${ME.team.id}-${ME.quarter}`;
 const cust = id => ME.town.customers.find(c => c.id === id);
@@ -74,7 +76,7 @@ function newsRow(list) {
 function viewQuarter(m) {
   if (!ME.quarter) {
     m.append(h('div', { class: 'card' }, h('h1', {}, `Welcome to ${ME.town.name}`), h('p', {}, `${ME.town.character}. You will run Cacao Nation's business here for one year, played as four quarters.`),
-      h('p', {}, 'Each quarter your team sets a target, chooses customers, sets the product mix, spends 100 Cocoa Coins and adds one big idea. Look around ', h('a', { href: '#', onclick: e => { e.preventDefault(); tab = 'town'; render(); } }, 'your town'), ' while you wait for the facilitator to start Quarter 1.')));
+      h('p', {}, 'Each quarter your team sets a target, chooses customers, sets the product mix, spends Cocoa Coins (bold targets earn more of them) and adds one big idea. The big challenge: end the year selling 2X what your town sells today. Look around ', h('a', { href: '#', onclick: e => { e.preventDefault(); tab = 'town'; render(); } }, 'your town'), ' while you wait for the facilitator to start Quarter 1.')));
     return;
   }
   const phase = ME.phase;
@@ -105,26 +107,35 @@ function wizard(m) {
   [stepTarget, stepCustomers, stepMix, stepCoins, stepIdea, stepReview][step](body);
   m.append(h('div', { class: 'sticky-sum row' },
     step > 0 ? h('button', { class: 'ghost', onclick: () => { step--; render(); window.scrollTo(0, 0); } }, '← Back') : null,
-    h('div', { class: 'grow small muted' }, `Target ${spct(D.target / 100)} · ${D.focus.length} customers · ${coinsUsed()}/100 coins`),
+    h('div', { class: 'grow small muted' }, `Target ${spct(D.target / 100)} · ${D.focus.length} customers · ${coinsUsed()}/${budget(D.target)} coins`),
     step < 5 ? h('button', { class: 'gold', onclick: () => { step++; render(); window.scrollTo(0, 0); } }, 'Next →') : null));
   if (ME.proposals.length) m.append(h('div', { class: 'card', style: { marginTop: '16px' } }, h('h3', {}, 'Proposals from your team'), ME.proposals.map(p => h('div', { class: 'row', style: { borderTop: '1px solid var(--line)', padding: '8px 0' } },
     h('div', { class: 'grow' }, h('b', {}, p.by), h('span', { class: 'small muted' }, ` · target ${spct(p.decision.target / 100)} · ${p.decision.focus.map(id => cust(id)?.name).join(', ')}`)),
     h('button', { class: 'ghost small', onclick: () => { D = { ...p.decision, _q: ME.quarter }; saveDraft(); toast(`Loaded ${p.by}'s proposal`); render(); } }, 'Load')))));
 }
 const coinsUsed = () => Object.values(D.coins).reduce((a, b) => a + (Number(b) || 0), 0);
-function doneStep(i) { return [D.target >= 0, D.focus.length > 0, D.focus.length && D.focus.every(id => D.mix[id]), coinsUsed() === 100, D.idea.trim().length > 10, false][i]; }
+function doneStep(i) { return [D.target >= 0, D.focus.length > 0, D.focus.length && D.focus.every(id => D.mix[id]), coinsUsed() === budget(D.target), D.idea.trim().length > 10, false][i]; }
 
 function stepTarget(b) {
   const moodOf = t => t < 5 ? ['Safe', 'Below the town’s natural growth. Easy to hit, but it shows little ambition.'] : t <= 20 ? ['Stretch', 'Above natural growth. This is where the best targets usually sit.'] : t <= 30 ? ['Bold', 'Ambitious. Make sure your customers and coins can really deliver it.'] : ['Very bold', 'Only a strong plan and some luck from the news gets you here.'];
   const big = h('div', { class: 'big' }), tgt = h('div', { class: 'serif', style: { fontSize: '28px' } }), pill = h('span', { class: 'pill gold' }), line = h('span');
-  const paint = () => { big.textContent = spct(D.target / 100); tgt.textContent = lakh(ME.lastSales * (1 + D.target / 100)); const m = moodOf(D.target); pill.textContent = m[0]; line.textContent = ' ' + m[1]; };
+  const coinsEl = h('div', { class: 'serif', style: { fontSize: '28px', color: 'var(--teal)' } }), road = h('div', { class: 'small' }), roadBar = h('i'), mark = h('i', { class: 'mk' });
+  const paint = () => {
+    big.textContent = spct(D.target / 100); tgt.textContent = lakh(ME.lastSales * (1 + D.target / 100)); const m = moodOf(D.target); pill.textContent = m[0]; line.textContent = ' ' + m[1];
+    coinsEl.textContent = `${budget(D.target)} coins`;
+    const goal = ME.startSales * 2, now = ME.lastSales, aim = ME.lastSales * (1 + D.target / 100);
+    roadBar.style.width = pct(Math.min(1, aim / goal)); mark.style.left = pct(Math.min(1, now / goal));
+    road.textContent = `Road to 2X: today ${lakh(now)} · this target takes you to ${lakh(aim)} · 2X is ${lakh(goal)} a quarter by Q4.`;
+  };
+  if (D.coins && Object.values(D.coins).reduce((a, x) => a + x, 0) > budget(D.target)) { /* coins are re-checked on the coins step */ }
   paint();
   b.append(h('div', { class: 'card' }, h('h2', {}, '1. Set our target'), h('p', { class: 'muted' }, `Last quarter your town sold ${lakh(ME.lastSales)}. The town grows about ${pct(ME.naturalGrowth)} a quarter on its own. How much growth will you commit to?`),
-    h('div', { class: 'row' }, big, h('div', {}, h('div', { class: 'small muted' }, 'Target sales'), tgt)),
+    h('div', { class: 'row', style: { gap: '28px' } }, big, h('div', {}, h('div', { class: 'small muted' }, 'Target sales'), tgt), h('div', {}, h('div', { class: 'small muted' }, 'Budget you earn'), coinsEl)),
     h('input', { type: 'range', class: 'slider', min: 0, max: 40, step: 1, value: D.target, 'aria-label': 'Target growth', oninput: e => { D.target = Number(e.target.value); saveDraft(); paint(); } }),
     h('div', { class: 'row small muted' }, h('span', { class: 'grow' }, '+0%'), h('span', {}, '+40%')),
     h('p', {}, pill, line),
-    h('p', { class: 'small muted' }, 'Scoring: a stretching target that you meet scores highest. A safe target earns little. A wild target that you miss badly earns little too.')));
+    h('div', { class: 'road' }, h('div', { class: 'roadbar' }, roadBar, mark), road),
+    h('p', { class: 'small muted' }, 'Bold targets get backing: up to +14% → 100 coins, +15% → 115, +20% → 130, +25% → 145, +30% or more → 160. But a target is a promise: miss it and you lose target points.')));
 }
 
 function stepCustomers(b) {
@@ -163,14 +174,14 @@ function stepMix(b) {
 function fatigueFor(a) { const f = D.focus.map(id => (cust(id).fatigue || {})[a] || 0); return f.length ? Math.max(...f) : 0; }
 function stepCoins(b) {
   const used = coinsUsed();
-  b.append(h('div', { class: 'card' }, h('h2', {}, '4. Plan the engagement'), h('p', { class: 'muted' }, 'Split 100 Cocoa Coins across six activities. Each store responds to some activities more than others, and every activity wears out if you repeat it at the same stores.'),
-    h('div', { class: 'row' }, h('div', { class: 'big', style: { color: used === 100 ? 'var(--good)' : 'var(--copper)' } }, `${used}`), h('div', { class: 'muted' }, '/ 100 coins spent'), h('div', { class: 'grow' }), h('button', { class: 'ghost small', onclick: () => { META.activities.forEach(a => { D.coins[a.id] = 0; }); saveDraft(); render(); } }, 'Clear'))));
+  b.append(h('div', { class: 'card' }, h('h2', {}, '4. Plan the engagement'), h('p', { class: 'muted' }, `Split ${budget(D.target)} Cocoa Coins across six activities. (Your +${D.target}% target earns ${budget(D.target)} coins: bigger targets get bigger budgets.)` + ' ' + ' Each store responds to some activities more than others, and every activity wears out if you repeat it at the same stores.'),
+    h('div', { class: 'row' }, h('div', { class: 'big', style: { color: used === budget(D.target) ? 'var(--good)' : 'var(--copper)' } }, `${used}`), h('div', { class: 'muted' }, `/ ${budget(D.target)} coins spent`), h('div', { class: 'grow' }), h('button', { class: 'ghost small', onclick: () => { META.activities.forEach(a => { D.coins[a.id] = 0; }); saveDraft(); render(); } }, 'Clear'))));
   b.append(h('div', { class: 'grid g3', style: { marginTop: '14px' } }, META.activities.map(a => {
     const f = fatigueFor(a.id); const copied = ME.copiedActivity === a.id;
-    const set = v => { D.coins[a.id] = Math.max(0, Math.min(100, v)); saveDraft(); render(); };
+    const set = v => { D.coins[a.id] = Math.max(0, Math.min(budget(D.target), v)); saveDraft(); render(); };
     return h('div', { class: 'card coin' }, a.img ? h('div', { class: 'pic', style: { backgroundImage: `url(${img(a.img)})` } }) : h('div', { class: 'ico' }, a.icon),
       h('b', {}, a.name), copied ? h('div', { class: 'pill bad' }, 'Copied by QuickBite') : null, h('div', { class: 'tiny muted', style: { minHeight: '34px' } }, a.blurb),
-      h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'ghost small', onclick: () => set((D.coins[a.id] || 0) - 5) }, '−5'), h('div', { class: 'val' }, D.coins[a.id] || 0), h('button', { class: 'ghost small', onclick: () => set((D.coins[a.id] || 0) + Math.min(5, 100 - used)) }, '+5')),
+      h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'ghost small', onclick: () => set((D.coins[a.id] || 0) - 5) }, '−5'), h('div', { class: 'val' }, D.coins[a.id] || 0), h('button', { class: 'ghost small', onclick: () => set((D.coins[a.id] || 0) + Math.max(0, Math.min(5, budget(D.target) - used))) }, '+5')),
       h('div', { class: 'tiny muted', style: { textAlign: 'left' } }, `Wear-out at your chosen stores: ${pct(f)}`), h('div', { class: 'meter' }, h('i', { style: { width: pct(f) } })));
   })));
 }
@@ -191,7 +202,7 @@ function summary(d) {
 function stepReview(b) {
   const problems = [];
   if (!D.focus.length) problems.push('Choose at least one customer.');
-  if (coinsUsed() !== 100) problems.push(`Spend exactly 100 coins (now ${coinsUsed()}).`);
+  if (coinsUsed() !== budget(D.target)) problems.push(`Spend exactly ${budget(D.target)} coins (now ${coinsUsed()}).`);
   if (D.idea.trim().length < 12) problems.push('Your big idea is empty or very short. You can still lock, but it will add nothing.');
   b.append(h('div', { class: 'card' }, h('h2', {}, 'Review and lock'), summary(decision()),
     problems.length ? h('div', { style: { marginTop: '10px' } }, problems.map(p => h('div', { class: 'pill bad', style: { margin: '3px 0' } }, p))) : null,

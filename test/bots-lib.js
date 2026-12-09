@@ -47,9 +47,13 @@ function smartPlan(town, st, q, opts = {}) {
   coins[top[0]] += 100 - Object.values(coins).reduce((s, x) => s + x, 0);
   const nourish = q >= 3 ? active.filter(c => c.nourishFit >= 0.8).slice(0, 3).map(c => c.id) : [];
   const plan = { target: 0, focus, mix, coins, nourish, idea: 'x' };
-  // a sensible team forecasts from what it knows and stretches a little
-  const est = E.runQuarter(town, st, plan, q, { news: C.townNews(town.id, q), idea: { type: 'event', fit: 0.8 } }).result.growth;
-  plan.target = opts.target ?? Math.max(0, Math.min(40, Math.round(est * 100) - 2));
+  // scale the 100-coin plan to the budget a target earns (bold targets get bigger budgets)
+  const scaled = t => { const b = C.coinBudget(t), out = Object.fromEntries(C.ACT_IDS.map(a => [a, Math.floor(coins[a] * b / 100)])); out[top[0]] += b - Object.values(out).reduce((x, y) => x + y, 0); return { ...plan, target: t, coins: out }; };
+  const est = p => E.runQuarter(town, st, p, q, { news: C.townNews(town.id, q), idea: { type: 'event', fit: 0.8 } }).result.growth;
+  if (opts.target != null) return scaled(opts.target);
+  // a sensible team forecasts from what it knows: the boldest target its own (bigger) budget can still deliver
+  for (let t = 40; t >= 0; t--) { const p = scaled(t); if (Math.round(est(p) * 100) >= t + (opts.margin ?? 1)) return p; }
+  return scaled(0);
   return plan;
 }
 
@@ -60,9 +64,10 @@ function randomPlan(town, st, q, rnd) {
   const mixes = Object.keys(C.MIXES);
   const raw = C.ACT_IDS.map(() => rnd() ** 2);
   const tot = raw.reduce((s, x) => s + x, 0);
-  const coins = Object.fromEntries(C.ACT_IDS.map((a, i) => [a, Math.floor(raw[i] / tot * 100)]));
-  coins.sampling += 100 - Object.values(coins).reduce((s, x) => s + x, 0);
-  return { target: Math.round(rnd() * 40), focus, mix: Object.fromEntries(focus.map(id => [id, mixes[Math.floor(rnd() * 3)]])), coins, nourish: [], idea: '' };
+  const target = Math.round(rnd() * 40), b = C.coinBudget(target);
+  const coins = Object.fromEntries(C.ACT_IDS.map((a, i) => [a, Math.floor(raw[i] / tot * b)]));
+  coins.sampling += b - Object.values(coins).reduce((s, x) => s + x, 0);
+  return { target, focus, mix: Object.fromEntries(focus.map(id => [id, mixes[Math.floor(rnd() * 3)]])), coins, nourish: [], idea: '' };
 }
 
 module.exports = { smartPlan, randomPlan, seeded };

@@ -4,7 +4,7 @@ const C = require('./config');
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const r1 = x => Math.round(x * 10) / 10;
 const r2 = x => Math.round(x * 100) / 100;
-const resp = x => 1 - Math.exp(-x / 40);           // diminishing returns on coins
+const resp = x => 1 - Math.exp(-x / C.TUNE.respScale);   // diminishing returns on coins
 const sum = a => a.reduce((s, x) => s + x, 0);
 
 // ----------------------------------------------------------------------------- town + state
@@ -52,7 +52,8 @@ function validate(town, state, d, q) {
   for (const id of focus) if (!C.MIXES[(d.mix || {})[id]]) errs.push('Set a product mix for every chosen customer.');
   const coins = C.ACT_IDS.map(a => Number((d.coins || {})[a] || 0));
   if (coins.some(c => c < 0 || !Number.isFinite(c))) errs.push('Cocoa Coins cannot be negative.');
-  if (sum(coins) !== C.COIN_TOTAL) errs.push(`Spend exactly ${C.COIN_TOTAL} Cocoa Coins (now ${sum(coins)}).`);
+  const budget = C.coinBudget(d.target);
+  if (sum(coins) !== budget) errs.push(`Spend exactly ${budget} Cocoa Coins (now ${sum(coins)}).`);
   const nourish = d.nourish || [];
   if (nourish.length && q < 3) errs.push('Nourish Cacao launches in Q3.');
   if (nourish.length > 3) errs.push('Nourish Cacao can go to at most 3 customers.');
@@ -64,10 +65,10 @@ function applyPulse(state, d, pulse) {
   if (!pulse) return d;
   const out = JSON.parse(JSON.stringify(d));
   const moves = pulse.moves || {};
-  let moved = 0;
+  let moved = 0; const before = sum(C.ACT_IDS.map(a => Number(out.coins[a] || 0)));
   for (const a of C.ACT_IDS) { const v = Math.round(Number(moves[a] || 0)); out.coins[a] = (out.coins[a] || 0) + v; if (v > 0) moved += v; }
   if (moved > C.PULSE_MAX_MOVE) throw new Error(`Move at most ${C.PULSE_MAX_MOVE} Cocoa Coins at the pulse.`);
-  if (C.ACT_IDS.some(a => out.coins[a] < 0) || sum(C.ACT_IDS.map(a => out.coins[a])) !== C.COIN_TOTAL) throw new Error('Coin moves must keep the total at 100 and none below zero.');
+  if (C.ACT_IDS.some(a => out.coins[a] < 0) || sum(C.ACT_IDS.map(a => out.coins[a])) !== before) throw new Error('Coin moves must keep the total the same and none below zero.');
   if (pulse.swapOut && pulse.swapIn) {
     if (!out.focus.includes(pulse.swapOut)) throw new Error('You can only swap out a customer you chose.');
     if (out.focus.includes(pulse.swapIn) || !state.customers[pulse.swapIn]) throw new Error('Choose a new customer to swap in.');
@@ -158,11 +159,11 @@ function runQuarter(town, prev, d, q, opts = {}) {
       if (focused) {
         s.progress += 1.0 * E * mixVol;
         for (const n of newsOut) if (n.ok && n.effect.progress && matches(n.effect, c, d)) s.progress += n.effect.progress;
-        if (s.progress >= 1) { s.status = 'won'; s.wonQ = q; won = true; status = 'won'; sales = 0.5 * c.potential * mixVol; }
+        if (s.progress >= 1) { s.status = 'won'; s.wonQ = q; won = true; status = 'won'; sales = C.TUNE.winStart * c.potential * mixVol; }
       } else s.progress *= 0.8;
     } else {
-      const ramp = s.status === 'won' ? c.potential * Math.min(1, 0.5 + 0.25 * (q - s.wonQ)) : s.base * (1 + C.NATURAL_GROWTH);
-      sales = focused ? ramp * (1 + 0.28 * E) * mixVol : ramp * 0.97;
+      const ramp = s.status === 'won' ? c.potential * Math.min(C.TUNE.winCap, C.TUNE.winStart + 0.25 * (q - s.wonQ)) : s.base * (1 + C.NATURAL_GROWTH);
+      sales = focused ? ramp * (1 + C.TUNE.lift * E) * mixVol : ramp * 0.97;
       if (s.status === 'existing') s.base = s.base * (1 + C.NATURAL_GROWTH);
     }
 
@@ -254,6 +255,7 @@ function parDecision(town, state, q) {
 }
 
 const parCache = new Map();
+function _parReset() { parCache.clear(); }
 function parFor(townId) {
   if (parCache.has(townId)) return parCache.get(townId);
   const town = buildTown(townId);
@@ -274,7 +276,7 @@ function score(townId, result, decision, prevSales) {
   const salesIdx = result.sales / par.sales;
   const profitIdx = Math.max(0, result.profit) / par.profit;
   const pctPar = 0.5 * salesIdx + 0.5 * profitIdx;
-  const business = C.SCORE_WEIGHTS.business * clamp((pctPar - 0.6) / 0.6, 0, 1);
+  const business = C.SCORE_WEIGHTS.business * clamp((pctPar - 0.6) / C.TUNE.busRange, 0, 1);   // full marks at 0.6 + busRange of par
 
   const t = decision.target / 100;
   const a = result.sales / prevSales - 1;
@@ -345,7 +347,7 @@ function leaderStyle(dims) {
   return best;
 }
 
-module.exports = {
+module.exports = { _parReset,
   buildTown, initialState, emptyDecision, validate, applyPulse, runQuarter, resolveQuarter, pulsePreview, parFor, parDecision,
   score, strategyPoint, mixVolume, bestMix, profileDims, leaderStyle, DIMENSIONS, evalTest,
 };

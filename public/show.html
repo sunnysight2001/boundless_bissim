@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BOUNDLESS – Report</title>
-<link rel="stylesheet" href="/app.css?v=2">
+<link rel="stylesheet" href="/app.css?v=3">
 <style>
   body { background: #1a100b; }
   .stagewrap { max-width: 1280px; margin: 0 auto; padding: 16px; }
@@ -43,6 +43,25 @@
   .meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8vw 2vw; }
   .below { max-width: 1280px; margin: 0 auto; padding: 0 16px 40px; }
   .stage svg text { fill: inherit; }
+  .ring { animation: ring 1.4s cubic-bezier(.2,.8,.2,1) both; } @keyframes ring { from { stroke-dasharray: 0 2000; } }
+  .ringbox { width: clamp(150px, 26vw, 360px); aspect-ratio: 1; flex: none; }
+  .badge { display: inline-block; padding: .45vw 1.1vw; border-radius: 999px; background: rgba(255,255,255,.12); color: var(--cream); font-weight: 700; font-size: clamp(12px, 1.25vw, 19px); }
+  .badge.good { background: #1d6b34; } .badge.bad { background: #9a3a22; }
+  .legend { display: flex; gap: 1.4vw; margin-top: 1.4vw; font-size: clamp(11px, 1vw, 15px); opacity: .85; } .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .blist { display: flex; flex-direction: column; gap: .7vw; margin-top: .5vw; } .bl { display: flex; gap: 10px; align-items: flex-start; font-size: clamp(11px, 1.05vw, 16px); line-height: 1.3; } .bl .ic { flex: none; width: 1.6em; text-align: center; }
+  .below { color: var(--ink); }
+  .rhero { display: flex; gap: 32px; align-items: center; color: var(--cream); padding: 26px 8px 18px; } .rhero h1 { color: var(--cream); font-size: clamp(26px, 3.2vw, 44px); } .rhero .eyebrow { color: var(--gold); letter-spacing: .2em; text-transform: uppercase; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+  .rhero .ringbox { width: 220px; }
+  .rsec { margin-top: 16px; opacity: 0; transform: translateY(24px); transition: opacity .6s, transform .6s; } .rsec.in { opacity: 1; transform: none; }
+  .rsec .bl { font-size: 15px; } .rsec .blist { gap: 10px; }
+  .grid.two { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; } .grid.two > .rsec { margin-top: 16px; }
+  .coach { border-radius: 14px; padding: 14px 16px; } .coach.right { background: #e7f5ea; } .coach.fix { background: #fbe9e2; } .coach.next { background: #fdf1d6; }
+  .coach h3 { margin-bottom: 8px; }
+  .parts { display: flex; flex-direction: column; gap: 14px; } .meter.big { height: 14px; margin: 6px 0; } .meter.big i { display: block; height: 100%; border-radius: 999px; }
+  .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .ncard2 { border-radius: 14px; overflow: hidden; background: var(--cream); } .ncard2 .p { aspect-ratio: 16/8; background-size: cover; background-position: center; }
+  .rsec.quiet { background: rgba(255,255,255,.85); } details summary { cursor: pointer; font-weight: 700; }
+  @media (max-width: 700px) { .rhero { flex-direction: column; text-align: center; } }
 </style>
 </head>
 <body>
@@ -57,7 +76,7 @@
   </div>
 </div>
 <div class="below" id="below"></div>
-<script src="/common.js?v=2"></script>
-<script src="/report-player.js?v=3"></script>
+<script src="/common.js?v=3"></script>
+<script src="/report-player.js?v=5"></script>
 </body>
 </html>

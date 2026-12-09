@@ -15,9 +15,9 @@ function quarterFacts(team, q) {
   const { result: r, score: s, decision: d } = h;
   const cust = id => town.customers.find(c => c.id === id);
   const focused = r.rows.filter(x => x.focused);
-  const best = focused.filter(x => x.sales > 0).sort((a, b) => (b.sales - b.prev) - (a.sales - a.prev))[0];
+  const best = focused.filter(x => x.sales > 0 && x.prev > 0).sort((a, b) => (b.sales - b.prev) - (a.sales - a.prev))[0];
   const worstFatigue = Object.entries(r.fatigueMeter).sort((a, b) => b[1] - a[1])[0];
-  const nextNews = q < 4 ? C.townNews(team.townId, q + 1) : [];
+  const ins = quarterInsights(team, q);
   return {
     team: team.name, town: town.name, quarter: q,
     target: { set: SP(s.targetGrowth), achieved: SP(s.actualGrowth), met: s.actualGrowth >= s.targetGrowth, natural: SP(C.NATURAL_TARGET) },
@@ -31,6 +31,8 @@ function quarterFacts(team, q) {
     bigIdea: d.idea ? { text: d.idea.slice(0, 400), type: (C.IDEA_TYPES[h.idea.type] || {}).name, fit: h.idea.fit, reach: h.idea.reach || '', addedSales: L(r.ideaSales) } : null,
     news: r.news.map(n => ({ title: n.title, kind: n.kind, outcome: n.ok ? (n.kind === 'opportunity' ? 'opportunity taken' : 'threat handled') : (n.kind === 'opportunity' ? 'opportunity missed' : 'threat hit us'), line: n.line })),
     pulseUsed: !!r.pulseUsed,
+    wentWell: ins.right.map(x => x.text), toFix: ins.fix.map(x => x.text), tipsForNextQuarter: ins.tips.map(x => x.text),
+    coinFit: ins.activities.filter(a => a.coins).map(a => `${a.name}: ${a.coins} coins, ${a.fit} fit with the chosen stores`),
     watchOut: {
       rivalCopiesNext: q < 4 ? `QuickBite will copy ${act(r.copiedNext)} next quarter` : `By now QuickBite would be copying ${act(r.copiedNext)}`, finalQuarter: q === 4,
       mostTiredActivity: worstFatigue && worstFatigue[1] > 0.3 ? `${act(worstFatigue[0])} is wearing out (${P(worstFatigue[1])} tired)` : null,
@@ -54,27 +56,110 @@ function quarterVisual(team, q) {
       return { id: x.id, name: c.name, store: c.store, face: c.face, sales: x.sales, prev: x.prev, won: x.won, mix: x.mix, prospect: h.prospectsAtStart.includes(x.id), progress: x.progress };
     }),
     news: r.news, fatigue: r.fatigueMeter, copiedNext: r.copiedNext, activities: C.ACTIVITIES.map(a => ({ id: a.id, name: a.name, icon: a.icon })),
-    coins: h.decision.coins, idea: h.decision.idea ? { text: h.decision.idea, type: h.idea.type, fit: h.idea.fit, sales: r.ideaSales } : null,
+    coins: h.decision.coins, idea: h.decision.idea ? { text: h.decision.idea, type: h.idea.type, fit: h.idea.fit, sales: r.ideaSales, summary: h.idea.summary || '' } : null,
+    insights: quarterInsights(team, q), mixes: C.MIXES,
   };
 }
 
 function templateQuarterScript(f) {
-  const opp = f.news.filter(n => n.kind === 'opportunity');
-  const taken = opp.filter(n => n.outcome === 'opportunity taken');
-  const missed = f.news.filter(n => n.outcome === 'opportunity missed' || n.outcome === 'threat hit us');
   const headline = f.target.met ? `${f.team} hit ${f.target.achieved} against a ${f.target.set} target` : `${f.team} grew ${f.target.achieved}, short of the ${f.target.set} target`;
+  const taken = f.news.filter(n => n.outcome === 'opportunity taken' || n.outcome === 'threat handled');
+  const missed = f.news.filter(n => n.outcome === 'opportunity missed' || n.outcome === 'threat hit us');
+  const coinLine = Object.entries(f.coins).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${v} on ${k}`).join(' and ');
   return {
     headline,
     scenes: [
-      `Quarter ${f.quarter} in ${f.town}. You set a target of ${f.target.set} and delivered ${f.target.achieved}. That is ${f.score.pctPar} of par, and a quarter score of ${Math.round(f.score.total)} out of 100.`,
-      `Sales reached ${f.sales}, with profit of ${f.profit}. Existing customers brought ${f.existingSales} and new customers ${f.newSales}. Premium products were ${f.premiumShare} of what you sold.`,
-      f.bestMove ? `Your best move was at ${f.bestMove.customer}, which grew by ${f.bestMove.change}.${f.newCustomersWon.length ? ` And you won ${f.newCustomersWon.join(' and ')} as new customers.` : ''}${f.bigIdea && f.bigIdea.fit >= 0.5 ? ` Your big idea added ${f.bigIdea.addedSales}.` : ''}` : `No single customer stood out this quarter.${f.newCustomersWon.length ? ` But you won ${f.newCustomersWon.join(' and ')}.` : ''}`,
-      `${taken.length ? `Opportunity taken: ${taken[0].line}` : ''} ${missed.length ? `Oops, you missed one: ${missed[0].line}` : 'You read every news card well.'}`.trim(),
-      f.watchOut.finalQuarter
-        ? `That was the last quarter. ${f.watchOut.rivalCopiesNext}.${f.watchOut.mostTiredActivity ? ` ${f.watchOut.mostTiredActivity}.` : ''} In your own territory, the same is true: what works today gets copied tomorrow. Which habit will you drop first?`
-        : `Watch out next quarter. ${f.watchOut.rivalCopiesNext}.${f.watchOut.mostTiredActivity ? ` ${f.watchOut.mostTiredActivity}.` : ''}${f.watchOut.comingUp ? ` ${f.watchOut.comingUp}` : ''} A question for your team: what will you stop doing next quarter?`,
+      `Quarter ${f.quarter} in ${f.town}. Your quarter score is ${Math.round(f.score.total)} out of 100, and you finished at ${f.score.pctPar} of par. Par is what a sensible plan would get in your town.`,
+      f.target.met ? `You promised ${f.target.set} and delivered ${f.target.achieved}. A promise kept! Without any extra effort, the town grows about ${f.target.natural} a quarter, so everything above that is your work.` : `You promised ${f.target.set} but delivered ${f.target.achieved}. Without any extra effort, the town grows about ${f.target.natural} a quarter. A target is a promise, so check that your plan can carry it.`,
+      `Sales reached ${f.sales}, up from ${f.prevSales}, with profit of ${f.profit}. Existing customers brought ${f.existingSales} and new customers ${f.newSales}. Premium products were ${f.premiumShare} of what you sold.`,
+      f.bestMove ? `Your star customer was ${f.bestMove.customer}, up ${f.bestMove.change}.${f.newCustomersWon.length ? ` And you won ${f.newCustomersWon.join(' and ')} as ${f.newCustomersWon.length > 1 ? 'new customers' : 'a new customer'}!` : ' No new customer signed this time.'}${f.bigIdea && f.bigIdea.fit >= 0.5 ? ` Your big idea added ${f.bigIdea.addedSales}.` : ''}` : `No single customer stood out this quarter.${f.newCustomersWon.length ? ` But you won ${f.newCustomersWon.join(' and ')}.` : ''}`,
+      `Now, the Cocoa Coins. Most went to ${coinLine || 'nothing'}. The chart shows how much your chosen stores like each activity. Coins in activities they love work hard; coins in the rest are mostly wasted.`,
+      `${taken.length ? `Well read: ${taken[0].line}` : ''} ${missed.length ? `Oops, you missed one: ${missed[0].line}` : 'You read every news card well.'}`.trim(),
+      `${f.wentWell[0] ? `What went right: ${f.wentWell[0]}` : ''} ${f.toFix[0] ? `What to fix: ${f.toFix[0]}` : ''} ${f.watchOut.finalQuarter ? 'That was the last quarter. What works today gets copied tomorrow, in your own territory too.' : f.tipsForNextQuarter[0] ? `For next quarter: ${f.tipsForNextQuarter[0]}` : ''}`.replace(/\s+/g, ' ').trim(),
     ],
   };
+}
+
+// ----------------------------------------------------------------------------- plain-language insights
+// What went right, what to fix and tips for next quarter, worked out from the numbers. Each item has a weight so the
+// strongest points come first. Also the coach view of each activity (how well it suited the chosen stores) and each mix.
+function quarterInsights(team, q) {
+  const town = E.buildTown(team.townId);
+  const h = team.history.find(x => x.q === q);
+  const { result: r, score: s, decision: d } = h;
+  const cust = id => town.customers.find(c => c.id === id);
+  const focus = d.focus.map(cust);
+  const right = [], fix = [], tips = [];
+  const add = (list, w, icon, text) => list.push({ w, icon, text });
+
+  // activities: coins, how much the chosen stores like each one (store affinity 0.3–1.6), wear-out and copying
+  const activities = C.ACTIVITIES.map(a => {
+    const aff = focus.length ? focus.reduce((t, c) => t + c.aff[a.id], 0) / focus.length : 0;
+    const fit = aff >= 1.15 ? 'great' : aff >= 0.8 ? 'ok' : 'poor';
+    return { id: a.id, name: a.name, icon: a.icon, coins: Number(d.coins[a.id] || 0), aff: Math.round(aff * 100) / 100, fit,
+      tired: Math.round((r.fatigueMeter[a.id] || 0) * 100) / 100, copied: (r.copyActive || []).includes(a.id) };
+  });
+  const used = activities.filter(a => a.coins > 0);
+  const bestFit = activities.slice().sort((a, b) => b.aff - a.aff)[0];
+
+  // mix check per chosen customer
+  const mixes = focus.map(c => {
+    const row = r.rows.find(x => x.id === c.id); const best = E.bestMix(c);
+    const ok = E.mixVolume(c, d.mix[c.id]) * C.MIXES[d.mix[c.id]].margin >= 0.93 * E.mixVolume(c, best) * C.MIXES[best].margin;
+    return { id: c.id, name: c.name, mix: d.mix[c.id], mixName: C.MIXES[d.mix[c.id]].name, best, bestName: C.MIXES[best].name, ok, sales: row.sales, prev: row.prev };
+  });
+
+  // target and par
+  const t = s.targetGrowth, a = s.actualGrowth;
+  if (a >= t && t >= 0.12) add(right, 9, '🎯', `You set a bold target (${SP(t)}) and ${Math.round(a * 100) > Math.round(t * 100) ? 'beat' : 'hit'} it (${SP(a)}). That is what a good sales manager does.`);
+  else if (a >= t) add(right, 6, '🎯', `You kept your promise: target ${SP(t)}, achieved ${SP(a)}.`);
+  if (a >= t && t < 0.08 && a - t >= 0.06) add(fix, 7, '📏', `Your target (${SP(t)}) was too safe. You actually grew ${SP(a)}. A braver target would have earned more points.`);
+  if (a < t) add(fix, 8 + Math.min(4, (t - a) * 40), '📏', `You promised ${SP(t)} but delivered ${SP(a)}. Before you promise, check that your customers and coins can really carry the number.`);
+  if (s.pctPar >= 1.05) add(right, 8, '🏆', `You beat a sensible plan for your town by ${Math.round((s.pctPar - 1) * 100)}%. Your choices added real business.`);
+  else if (s.pctPar < 0.95) add(fix, 9, '📉', `You were ${Math.round((1 - s.pctPar) * 100)}% behind a sensible plan for your town. The tips below show where the gap came from.`);
+
+  // customers
+  const grown = mixes.filter(m => m.prev > 0 && m.sales > m.prev).sort((x, y) => (y.sales - y.prev) - (x.sales - x.prev));
+  if (grown[0]) add(right, 6, '🏪', `${grown[0].name} was your star customer: ${L(grown[0].prev)} → ${L(grown[0].sales)}.`);
+  r.wins.forEach(id => add(right, 9, '🤝', `You won ${cust(id).name} as a new customer. New customers are tomorrow’s sales.`));
+  const prospects = focus.filter(c => h.prospectsAtStart.includes(c.id) && !r.wins.includes(c.id));
+  prospects.forEach(c => { const p = r.rows.find(x => x.id === c.id).progress; if (p >= 0.5) add(tips, 7, '🤝', `${c.name} is ${Math.round(p * 100)}% won. Keep going next quarter and it will sign.`); });
+  if (!d.focus.some(id => h.prospectsAtStart.includes(id)) && q < 4) add(fix, 6, '🧭', 'You did not work on any new customer. Today’s customers alone cannot carry growth for long.');
+
+  // mix
+  const wrong = mixes.filter(m => !m.ok);
+  if (!wrong.length && mixes.length) add(right, 5, '🍫', 'You gave each customer the product mix that suits its shoppers.');
+  wrong.slice(0, 2).forEach(m => add(fix, 5, '🍫', `${m.name}: ${m.mixName} did not suit its shoppers. Try ${m.bestName} there.`));
+
+  // coins
+  const great = used.filter(x => x.fit === 'great').sort((x, y) => y.coins - x.coins)[0];
+  if (great) add(right, 6, great.icon, `${great.name} suited your chosen stores, and you backed it with ${great.coins} coins.`);
+  used.filter(x => x.fit === 'poor' && x.coins >= 15).forEach(x => add(fix, 6, x.icon, `${x.coins} coins went to ${x.name}, which your chosen stores do not respond to much. Move them to an activity they like.`));
+  if (bestFit && bestFit.coins < 10 && bestFit.fit === 'great') add(tips, 6, bestFit.icon, bestFit.coins ? `Your stores love ${bestFit.name}, but you used only ${bestFit.coins} coins on it.` : `Your stores love ${bestFit.name}, but you did not use it at all.`);
+  used.filter(x => x.copied && x.coins >= 20).forEach(x => add(fix, 5, '🚐', `QuickBite was copying your ${x.name}, so those ${x.coins} coins earned less.`));
+  const tired = activities.filter(x => x.tired >= 0.45).sort((x, y) => y.tired - x.tired)[0];
+  if (tired) add(tips, 6, '🔋', `${tired.name} is ${Math.round(tired.tired * 100)}% worn out at these stores. Rest it or move it to other customers.`);
+  if (q < 4 && r.copiedNext) add(tips, 5, '🚐', `QuickBite will copy your ${act(r.copiedNext)} next quarter. Have a plan B ready.`);
+
+  // news
+  r.news.forEach(n => n.ok ? add(right, n.kind === 'opportunity' ? 7 : 6, n.kind === 'opportunity' ? '📰' : '🛡️', n.line) : add(fix, 7, '📰', `Oops, you missed it: ${n.line}`));
+
+  // big idea
+  if (d.idea && h.idea.fit >= 0.5 && r.ideaSales > 0) add(right, 6, '💡', `Your big idea added ${L(r.ideaSales)}.`);
+  else if (!d.idea) add(fix, 4, '💡', 'No big idea this quarter. A local, specific idea can add up to 10% to your sales.');
+  else if (h.idea.fit < 0.4) add(tips, 4, '💡', 'Your big idea was a weak fit for this town. The best ideas name a real place, a real group of shoppers and a reason to buy now.');
+
+  if (q === 2) add(tips, 4, '🆕', 'A new product is coming next quarter. Think now about which of your customers it suits.');
+  if (q === 3) add(tips, 4, '🏫', 'A new rule about promotions near schools is being discussed. Check which of your customers it could touch.');
+
+  const by = l => l.sort((x, y) => y.w - x.w).map(({ icon, text }) => ({ icon, text }));
+  const scoreParts = [
+    { id: 'business', name: 'Business result', got: s.business, max: 60, how: 'Sales and profit against a sensible plan for your town.' },
+    { id: 'target', name: 'Target quality', got: s.target, max: 20, how: 'A bold target that you then hit. Safe targets and broken promises both cost points.' },
+    { id: 'smart', name: 'Smart moves', got: s.smart, max: 20, how: 'Reading the news, a good big idea, and not wearing activities out.' },
+  ];
+  return { right: by(right).slice(0, 4), fix: by(fix).slice(0, 3), tips: by(tips).slice(0, 3), activities, mixes, scoreParts,
+    target: { natural: C.NATURAL_TARGET, set: t, achieved: a, met: a >= t } };
 }
 
 // ----------------------------------------------------------------------------- team year
@@ -200,4 +285,4 @@ function templateRoomFilm(game) {
   };
 }
 
-module.exports = { quarterFacts, quarterVisual, templateQuarterScript, yearFacts, templateYearScript, templateProfile, roomFacts, roomVisual, templateRoom, templateRoomFilm };
+module.exports = { quarterFacts, quarterVisual, quarterInsights, templateQuarterScript, yearFacts, templateYearScript, templateProfile, roomFacts, roomVisual, templateRoom, templateRoomFilm };

@@ -55,7 +55,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         assert(prop.data.ok, 'proposal saved');
         if (i === 1 && q === 2) continue; // this team forgets to lock once → fallback
         const bad = await p.a('POST', '/api/lock', { decision: { ...plan, coins: { ...plan.coins, sampling: plan.coins.sampling + 5 } } });
-        assert(bad.status === 400 && /100/.test(bad.data.error), 'coins must total 100');
+        assert(bad.status === 400 && /115/.test(bad.data.error), 'coins must total the budget the target earns');
         const lock = await p.a('POST', '/api/lock', { decision: plan });
         assert(lock.data.ok, `lock Q${q}: ${lock.data.error}`);
       }

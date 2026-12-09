@@ -305,6 +305,12 @@ const IDEA_CAP = 0.10;
 
 const SCORE_WEIGHTS = { business: 60, target: 20, smart: 20 };
 const COIN_TOTAL = 100;
+// Engine tuning (kept in one place so calibration is easy to see).
+const TUNE = { respScale: 40, lift: 0.32, winStart: 0.6, winCap: 1.3, busRange: 0.6 };
+// Bold targets get backing: the bigger the promise, the bigger the budget. 0–14% → 100 coins, then +15 for every 5 points, up to 160 at +30%.
+const coinBudget = target => Math.min(160, 100 + 15 * Math.max(0, Math.floor((Number(target) - 10) / 5)));
+// The 2X challenge: end the year selling twice what the town sold in the quarter before the game.
+const TWO_X = 2;
 const PULSE_MAX_MOVE = 20;
 const FIXED_COSTS = 9; // ₹ lakh per quarter: team, travel and the 100 Cocoa Coins
 const NATURAL_GROWTH = 0.02;
@@ -319,5 +325,5 @@ function townNews(townId, q) {
 
 module.exports = {
   ENGINE_VERSION, QUARTERS, ACTIVITIES, ACT_IDS, PRODUCTS, MIXES, STORE_TYPES, EXISTING_SLOTS, PROSPECT_SLOTS, TOWNS, RIVALS,
-  SHARED_NEWS, FLASH_NEWS, TOWN_NEWS, IDEA_TYPES, IDEA_CAP, SCORE_WEIGHTS, COIN_TOTAL, PULSE_MAX_MOVE, FIXED_COSTS, NATURAL_GROWTH, NATURAL_TARGET, townNews,
+  SHARED_NEWS, FLASH_NEWS, TOWN_NEWS, IDEA_TYPES, IDEA_CAP, SCORE_WEIGHTS, COIN_TOTAL, TUNE, coinBudget, TWO_X, PULSE_MAX_MOVE, FIXED_COSTS, NATURAL_GROWTH, NATURAL_TARGET, townNews,
 };
