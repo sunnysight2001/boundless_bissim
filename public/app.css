@@ -101,3 +101,4 @@ table.matrix td.cell.on .box { background: var(--teal); border-color: var(--teal
 .thumb { width: 72px; height: 54px; border-radius: 8px; background-size: cover; background-position: center; flex: none; } .note { background: #fdf1d6; border-radius: 8px; padding: 6px 8px; margin-top: 6px; }
 @media (max-width: 700px) { .mshot { width: 100%; } }
 .qnum { width: 28px; height: 28px; border-radius: 50%; background: var(--gold); color: var(--cocoa); font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; }
+.thinkbig { border: 2px solid var(--gold); background: linear-gradient(180deg, #fffaf0, #fff); }

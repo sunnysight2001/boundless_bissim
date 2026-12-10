@@ -87,7 +87,7 @@ function strategyMap(pts, { size = 420, showPath = true } = {}) {
 // Radar for the 8 profile dimensions. sets: [{name, color, values:{dim:0-100}, dash}]
 function radar(dims, sets, { size = 380 } = {}) {
   const c = size / 2, R = size / 2 - 80;
-  const svg = s('svg', { viewBox: `0 0 ${size} ${size}`, width: '100%', role: 'img' });
+  const svg = s('svg', { viewBox: `-50 0 ${size + 100} ${size}`, width: '100%', role: 'img' }); // side room so long labels never clip
   const pt = (i, v) => { const a = -Math.PI / 2 + i * 2 * Math.PI / dims.length; return [c + Math.cos(a) * R * v / 100, c + Math.sin(a) * R * v / 100]; };
   [25, 50, 75, 100].forEach(v => svg.append(s('polygon', { points: dims.map((_, i) => pt(i, v).join(',')).join(' '), fill: 'none', stroke: 'var(--line)' })));
   dims.forEach((d, i) => { const [x, y] = pt(i, 112); svg.append(s('text', { x, y: y + 4, 'text-anchor': Math.abs(x - c) < 10 ? 'middle' : x > c ? 'start' : 'end', 'font-size': 12, 'font-weight': 700, fill: 'var(--ink)' }, d)); });

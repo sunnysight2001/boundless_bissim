@@ -5,7 +5,8 @@ const key = () => `bt3-draft-${ME.team.id}-${ME.quarter}`;
 const cust = id => ME.town.customers.find(c => c.id === id);
 const isActive = c => c.status !== 'prospect';
 const ACT = id => META.activities.find(a => a.id === id);
-const SKU = id => (id === 'range' ? { id: 'range', name: 'Full range' } : META.skus.find(s => s.id === id));
+const SKU = id => (id === 'range' ? { id: 'range', name: 'Full range' } : String(id).includes('+') ? { id, name: String(id).split('+').map(k => (META.skus.find(s => s.id === k) || {}).name).join(' + ') } : META.skus.find(s => s.id === id));
+const leadList = key => (!key || key === 'range' ? [] : String(key).split('+'));
 const skuAvail = q => META.skus.filter(s => !s.launchQuarter || q >= s.launchQuarter);
 // Same rules as the server: the budget grows with the jump you promise over last quarter (halved after a big miss).
 const jumpFor = t => ME.startSales * (1 + t / 100) / ME.lastSalesExact - 1;
@@ -254,7 +255,28 @@ function wizard(m) {
 }
 function doneStep(i) { return [true, focus().length > 0, focus().length > 0 && focus().every(id => D.lead[id]), spent() > 0 && spent() <= budget(D.target), (D.idea || '').trim().length > 10, false][i]; }
 
+// Think Big coach: the 2X path, the money on the table, and the ambition ladder so far.
+function thinkBigCard() {
+  const T = ME.thinkBig; if (!T) return null;
+  const O = T.opps, BC = { Safe: 'safe', Stretch: 'stretch', Bold: 'bold', 'Very Bold': 'verybold' };
+  return h('div', { class: 'card thinkbig', style: { marginBottom: '14px' } },
+    h('div', { class: 'row' }, h('h2', { class: 'grow', style: { margin: 0 } }, '🚀 Think big'), T.streak >= 1 ? h('span', { class: 'pill gold' }, `Think Big streak: ${T.streak} quarter${T.streak > 1 ? 's' : ''}`) : null),
+    h('p', { style: { margin: '6px 0 10px' } }, h('b', {}, 'Unless you think big, you cannot achieve big. '), T.nudge),
+    h('div', { class: 'grid g3' },
+      h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'The 2X goal'), h('div', { class: 'v', style: { fontSize: '24px' } }, `${lakh(T.twoX)} / qtr`), h('div', { class: 'small muted' }, T.path.reached ? 'You are already there. Go beyond.' : `${lakh(T.gap)} more than today, ${T.path.left} quarter${T.path.left > 1 ? 's' : ''} left`)),
+      h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'On the 2X path this quarter'), h('div', { class: 'v', style: { fontSize: '24px' } }, `+${T.path.target}%`), h('div', { class: 'small muted' }, `${spct(T.path.perQuarter)} on last quarter`)),
+      h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Money on the table'), h('div', { class: 'v', style: { fontSize: '24px' } }, lakh(O.prospects.value + O.shelf.value)), h('div', { class: 'small muted' }, 'a quarter, in customers you can already see'))),
+    h('ul', { class: 'clean small', style: { marginTop: '10px' } },
+      O.prospects.count ? h('li', {}, `🌱 ${O.prospects.count} prospects could buy ${lakh(O.prospects.value)} a quarter (biggest: ${O.prospects.top.join(', ')}).`) : null,
+      O.shelf.value > 0 ? h('li', {}, `📈 Shelf our rivals still hold in our own stores: about ${lakh(O.shelf.value)} a quarter (most at ${O.shelf.top.join(', ')}).`) : null,
+      O.hints.count ? h('li', {}, `📝 ${O.hints.count} owners have hinted at demand we have not served (${O.hints.names.join(', ')}…). Read their last-visit notes.`) : null),
+    T.ladder.length ? h('div', { class: 'row small', style: { gap: '6px', marginTop: '6px' } }, h('b', {}, 'Your ambition so far:'), T.ladder.map(x => h('span', { class: 'bandpill', style: { background: BAND_COLOR[BC[x.band]] } }, `Q${x.q} ${x.band} ${spct(x.target)} ${x.met ? '✓' : '✗'}`))) : null,
+    h('div', { class: 'row', style: { marginTop: '10px' } }, h('button', { class: 'gold small', onclick: () => { D.target = Math.min(META.targetMax, T.path.target); saveDraft(); render(); } }, `Aim for the 2X path: +${Math.min(META.targetMax, T.path.target)}%`),
+      h('span', { class: 'small muted' }, 'Then build a plan big enough to carry it.')));
+}
+
 function stepTarget(b) {
+  b.append(thinkBigCard());
   const nowCum = ME.cumulative, pills = h('div'), big = h('div', { class: 'big' }), tgt = h('div', { class: 'serif', style: { fontSize: '28px' } }), jumpEl = h('div', { class: 'serif', style: { fontSize: '28px' } });
   const coinsEl = h('div', { class: 'serif', style: { fontSize: '28px', color: 'var(--teal)' } }), bandBox = h('div', { class: 'bandbox' }), road = h('div', { class: 'small' }), roadBar = h('i'), mark = h('i', { class: 'mk' }), hoNote = h('div', { class: 'small' });
   const paint = () => {
@@ -292,7 +314,7 @@ function stepCustomers(b) {
 }
 
 function stepProducts(b) {
-  b.append(h('div', { class: 'card' }, h('h2', {}, '3. Choose what to lead with'), h('p', { class: 'muted' }, 'For each chosen customer, pick the product you will push. The full range is safe; the right single product, where shoppers want it, can open new sales. Read what the owner told you.')));
+  b.append(h('div', { class: 'card' }, h('h2', {}, '3. Choose what to lead with'), h('p', { class: 'muted' }, 'For each chosen customer, pick up to 3 products to push, or the full range. The full range is safe; the right products, where shoppers want them, can open new sales. Too many dilutes your focus. Read what the owner told you.')));
   if (!focus().length) return b.append(h('p', { class: 'card' }, 'Choose customers first.'));
   const opts = [{ id: 'range', name: 'Full range' }, ...skuAvail(ME.quarter)];
   b.append(h('div', { class: 'grid g2', style: { marginTop: '14px' } }, focus().map(id => {
@@ -302,7 +324,12 @@ function stepProducts(b) {
         h('div', { class: 'grow' }, h('b', {}, c.name), h('div', { class: 'tiny muted' }, `${c.typeLabel} · ${D.grow.includes(id) ? 'Grow' : 'Build'}`),
           h('div', { class: 'small', style: { marginTop: '4px' } }, top.length ? `Buys now: ${top.map(([k, x]) => `${SKU(k).name} ${lakh(x)}`).join(', ')}` : 'Does not buy from us yet.'),
           h('div', { class: 'small note' }, `📝 ${c.visit.said ? `“${c.visit.said}” · ` : ''}${c.visit.observation}`))),
-      h('div', { class: 'mixbtns', style: { marginTop: '8px' } }, opts.map(o => h('button', { class: D.lead[id] === o.id ? 'on' : '', title: o.segments || 'A bit of everything', onclick: () => { D.lead[id] = o.id; saveDraft(); render(); } }, o.price ? `${o.name} · ₹${ME.town.products.find(p => p.id === o.id).price}` : o.name))));
+      h('div', { class: 'mixbtns', style: { marginTop: '8px' } }, opts.map(o => { const L = leadList(D.lead[id]), on = o.id === 'range' ? !L.length : L.includes(o.id);
+        return h('button', { class: on ? 'on' : '', title: o.segments || 'A bit of everything', onclick: () => {
+          if (o.id === 'range') D.lead[id] = 'range';
+          else { const nl = on ? L.filter(x => x !== o.id) : [...L, o.id]; if (nl.length > 3) return toast('Up to 3 products per customer. Focus wins.', true); D.lead[id] = nl.length ? nl.join('+') : 'range'; }
+          saveDraft(); render(); } }, o.price ? `${on && o.id !== 'range' ? '✓ ' : ''}${o.name} · ₹${ME.town.products.find(p => p.id === o.id).price}` : o.name); })),
+      leadList(D.lead[id]).length > 1 ? h('div', { class: 'tiny muted', style: { marginTop: '4px' } }, 'Several products: the best fit carries it, a poor fit drags it down.') : null);
   })));
 }
 

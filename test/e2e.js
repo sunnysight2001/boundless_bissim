@@ -54,10 +54,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
           assert(me.town.intel && me.town.intel.history.length === 3 && me.town.products.length === 6, 'town intelligence and products');
           assert(c0.visit && c0.visit.observation && c0.rel > 0 && c0.visitors > 0 && c0.fit === undefined && c0.intel === undefined, 'customer profile without hidden numbers');
         } else assert(me.snapshot && me.snapshot.q === q - 1, 'last-quarter snapshot');
+        assert(me.thinkBig && me.thinkBig.path.target > 0 && me.thinkBig.nudge && me.thinkBig.opps, 'think-big coach');
         const state = { customers: Object.fromEntries(me.town.customers.map(c => [c.id, { status: c.status, progress: c.progress, fatigue: c.fatigue, lastSales: c.lastSales, rel: c.rel }])), copied: me.copiedActivity ? [{ activity: me.copiedActivity, fromQ: q - 1 }] : [], ideaTypes: [], lastSales: me.lastSales, startSales: me.startSales, credible: me.credible };
         const plan = smartPlan(town, state, q, { target: Math.round(me.cumulative * 100) + 12, ho: false });
         plan.idea = i === 2 ? '' : 'Run a Cacao Nation tasting stall at the town fair with a selfie corner and a quiz for families, and give winners a mini pack.';
         plan.ideaWhy = 'Families at the fair'; plan.ideaHow = 'A stall, sampling and a quiz'; plan.ideaGoal = 'Two new stores and more family packs'; plan.ideaCsf = 'The fair committee gives us a stall; stock arrives on time'; plan.ideaOdds = 75;
+        if (i === 0) { const id = plan.grow[0]; plan.lead[id] = [...new Set([plan.lead[id] === 'range' ? 'classic' : plan.lead[id], 'mini'])]; } // several products at one customer
         const prop = await p.b('POST', '/api/draft', { decision: plan });
         assert(prop.data.ok, 'draft saved');
         if (i === 1 && q === 2) continue; // this player forgets to lock once → fallback
@@ -66,6 +68,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         assert(bad.status === 400 && /Cocoa Coins/.test(bad.data.error), 'a plan cannot spend more than the budget');
         const lock = await p.a('POST', '/api/lock', { decision: plan });
         assert(lock.data.ok, `lock Q${q}: ${lock.data.error}`);
+        if (i === 0 && q < 3) assert(Object.values((await p.a('GET', '/api/me')).data.locked.decision.lead).some(x => x.includes('+')), 'several lead products kept');
         // Q3: the Regional Manager challenges. Player 0 accepts (bigger target, bigger budget, re-lock); player 2 pushes back.
         if (q === 3 && (i === 0 || i === 2)) {
           const ask = plan.target + 10;
@@ -116,6 +119,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       assert(v.skus.rows.length >= 4 && v.skus.customers.length, 'product report');
       assert(v.peers && v.peers.sameTown.length === 2, 'peers from the same town');
       if (i_bi(v)) assert(v.bigIdea.odds === 75 && v.bigIdea.csf && v.bigIdea.oddsCheck, 'big idea review keeps the odds and success factors');
+      assert(v.persona && v.persona.style.name && Object.keys(v.persona.now).length === 8 && v.persona.grow.tip, 'quarterly persona');
+      assert(v.thinkBig && v.thinkBig.ladder.length === q && v.thinkBig.verdict.title, 'think-big review');
       if (q === 2) assert(v.survey && v.survey.rivals.length === 3, 'Q2 market survey');
       if (q === 3) assert(v.lookBack && typeof v.lookBack.story === 'string', 'Q3 look-back');
       assert((await players[0].a('GET', `/api/report/${q}/${st.teams[1].id}`)).status === 400, 'cannot see another team');

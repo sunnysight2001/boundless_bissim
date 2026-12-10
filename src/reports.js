@@ -9,7 +9,8 @@ const L = x => `₹${(Math.round(x * 10) / 10).toLocaleString('en-IN')} lakh`;
 const P = x => `${Math.round(x * 100)}%`;
 const SP = x => `${x >= 0 ? '+' : ''}${Math.round(x * 100)}%`;
 const act = id => (C.ACTIVITIES.find(a => a.id === id) || {}).name || id;
-const sku = id => (id === 'range' ? 'the full range' : (C.SKUS.find(s => s.id === id) || {}).name || id);
+const sku = id => (id === 'range' ? 'the full range' : String(id).split('+').map(k => (C.SKUS.find(s => s.id === k) || {}).name || k).reduce((a, n, i, all) => a + (i === 0 ? '' : i === all.length - 1 ? ' and ' : ', ') + n, ''));
+const hasL = (key, s) => E.hasLead(key, s);
 const rival = id => (C.RIVALS.find(r => r.id === id) || {}).name || id;
 const list = a => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 const sum = a => a.reduce((s, x) => s + x, 0);
@@ -36,11 +37,11 @@ function customerVoice(c, r, q) {
   if (has('wrongProduct')) return `“You keep pushing ${sku(r.lead)}. My shoppers do not buy it. Ask me what they want.”`;
   if (has('sameProduct')) return '“You visited me often, but every conversation was about the same product. I would have liked to talk about my business.”';
   if (has('rivalGain')) return `“${rival(c.intel.rival)} came twice this quarter with a better offer. I did not see you at all.”`;
-  if (r.cross > 0.3 && r.lead === r.hidden) return `“${sku(r.lead)} was exactly what my customers were asking for. Bring more.”`;
+  if (r.cross > 0.3 && hasL(r.lead, r.hidden)) return `“${sku(r.hidden)} was exactly what my customers were asking for. Bring more.”`;
   if (has('newsBad')) return r.focused ? '“The news hurt my business this quarter. You were here, but we had no plan for it.”' : '“When things got difficult this quarter, I needed help, and nobody from your side came.”';
   if (has('neglect')) return '“I did not see you this quarter. Others came by.”';
   if (has('emptyPromise')) return '“You said I was a priority, but nothing really happened.”';
-  if (r.cross > 0.3 && r.lead === r.hidden) return `“${sku(r.lead)} was exactly what my customers were asking for. Bring more.”`;
+  if (r.cross > 0.3 && hasL(r.lead, r.hidden)) return `“${sku(r.hidden)} was exactly what my customers were asking for. Bring more.”`;
   if (r.focused && r.headroom < 0.5 && r.acts.length >= 2) return '“You already have most of my shelf. More activity will not sell much more here; I need new reasons for shoppers to buy.”';
   if (has('scheme') && has('visits')) return '“The scheme helped my margin, and your visits solved problems quickly. I gave you more space.”';
   if (has('visits')) return '“Good to see you regularly. When you visit, problems get solved.”';
@@ -121,6 +122,92 @@ function skuReport(team, q) {
   return { rows, customers, marketShare: r.marketShare, prevShare: Math.round(prevShare * 100) / 100, market: r.market, rivals };
 }
 
+// ----------------------------------------------------------------------------- think big: a coach for ambition, quarter after quarter
+// The idea: unless you think big you cannot achieve big. We show the 2X path, the money on the table, and the ambition ladder.
+const BAND_RANK = { Safe: 0, Stretch: 1, Bold: 2, 'Very Bold': 3 };
+function pathTo2X(start, last, nextQ) {
+  const left = Math.max(1, 5 - nextQ); // quarters left, including the next one
+  if (last >= 2 * start) return { left, perQuarter: 0.05, target: Math.round((last * 1.05 / start - 1) * 100), reached: true };
+  const g = Math.pow(2 * start / last, 1 / left) - 1;
+  return { left, perQuarter: g, target: Math.round((last * (1 + g) / start - 1) * 100), reached: false };
+}
+// Money on the table, from what the manager can already see: prospects, shelf we do not own, owners' hints not acted on.
+function opportunities(town, rows) {
+  const by = id => town.customers.find(c => c.id === id);
+  const prospects = rows.filter(r => r.status === 'prospect').map(r => ({ name: by(r.id).name, value: by(r.id).potential }));
+  const shelf = rows.filter(r => r.status !== 'prospect').map(r => ({ name: by(r.id).name, value: Math.max(0, r.market * 0.85 - r.sales) })).filter(x => x.value > 0.5);
+  const hints = rows.filter(r => r.status !== 'prospect' && by(r.id).intel.hidden && (r.cross || 0) < 0.3).map(r => by(r.id).name);
+  const P2 = a => a.sort((x, y) => y.value - x.value);
+  return {
+    prospects: { value: Math.round(sum(prospects.map(x => x.value)) * 10) / 10, top: P2(prospects).slice(0, 3).map(x => x.name), count: prospects.length },
+    shelf: { value: Math.round(sum(shelf.map(x => x.value)) * 10) / 10, top: P2(shelf).slice(0, 3).map(x => x.name) },
+    hints: { count: hints.length, names: hints.slice(0, 3) },
+  };
+}
+function ladderOf(team, upto) {
+  return team.history.filter(h => h.q <= upto).map(h => ({ q: h.q, target: h.score.targetGrowth, achieved: h.score.actualGrowth, band: h.score.band, met: h.score.met, jump: h.score.promisedJump }));
+}
+function nudgeFor(ladder, path) {
+  const last = ladder[ladder.length - 1];
+  if (!last) return `Start as you mean to go on. The 2X path asks for about ${SP(path.perQuarter)} a quarter: a target near +${path.target}% puts you on it.`;
+  if (last.jump < 0.05) return `Last quarter you promised ${SP(last.jump)} over what you already sold. That is not a target, it is a habit. Think big: the 2X path needs about ${SP(path.perQuarter)} this quarter.`;
+  const safeRun = ladder.slice(-2).every(x => x.band === 'Safe') && ladder.length >= 2;
+  if (safeRun) return `Two safe quarters in a row. Safe targets keep you comfortable, not big. Try one band higher: the budget grows with your promise.`;
+  if (last.met && BAND_RANK[last.band] <= 1) return `You kept a ${last.band.toLowerCase()} promise. You had more in you: think one band bigger this quarter, and plan for it.`;
+  if (last.met) return `A ${last.band.toLowerCase()} promise, kept. That is thinking big and delivering. Keep the ambition; raise the bar again.`;
+  if (BAND_RANK[last.band] >= 1 || last.jump >= 0.1) return `You aimed high and fell short. Keep the ambition: fix the plan (customers, products, activities), not the size of the dream.`;
+  return `You missed a modest target. Thinking small did not make it safer. Build a plan big enough to matter, then promise it.`;
+}
+// For the planning screen (before a quarter).
+function thinkBigPlan(team) {
+  const town = townOf(team.townId), st = team.state, q = team.history.length + 1;
+  const path = pathTo2X(st.startSales, st.lastSales, q);
+  const last = team.history[team.history.length - 1];
+  const rows = town.customers.map(c => { const x = st.customers[c.id], r = last && last.result.rows.find(y => y.id === c.id); return { id: c.id, status: x.status, sales: x.lastSales, cross: x.cross, market: r ? r.market : c.market }; });
+  const ladder = ladderOf(team, q - 1);
+  return { q, path, gap: Math.round((2 * st.startSales - st.lastSales) * 10) / 10, twoX: Math.round(2 * st.startSales * 10) / 10, opps: opportunities(town, rows), ladder, nudge: nudgeFor(ladder, path), streak: thinkBigStreak(ladder) };
+}
+function thinkBigStreak(ladder) { let n = 0; for (const x of ladder.slice().reverse()) { if (x.met && x.jump >= 0.15) n++; else break; } return n; }
+// For the report after quarter q.
+function thinkBigReview(team, q) {
+  const town = townOf(team.townId), h = hist(team, q), start = team.state.startSales;
+  const ladder = ladderOf(team, q), me = ladder[ladder.length - 1];
+  const path = q < 4 ? pathTo2X(start, h.result.sales, q + 1) : null;
+  const rows = h.result.rows.map(r => ({ id: r.id, status: r.status === 'won' ? 'won' : r.status, sales: r.sales, cross: r.cross, market: r.market }));
+  const big = me.jump >= 0.15 || (BAND_RANK[me.band] >= 2 && me.jump >= 0.1);
+  const verdict = me.jump < 0.05 && me.met ? { kind: 'small', title: '🪜 You promised less than you already sell', text: `Your target was ${SP(me.jump)} over last quarter, and you delivered ${SP(me.achieved)} on the start. Thinking small left budget and points on the table.` }
+    : me.met && big ? { kind: 'big', title: '🚀 Thought big, delivered big', text: 'This is the habit that gets you to 2X. Keep raising the bar.' }
+    : me.met ? { kind: 'small', title: '🪜 Promise kept, but you had more in you', text: `You delivered ${SP(me.achieved)} on a ${me.band.toLowerCase()} target. A bigger promise would have earned a bigger budget and more target points.` }
+      : big || BAND_RANK[me.band] >= 1 ? { kind: 'stretch', title: '🎯 Big ambition, execution to fix', text: 'Keep thinking big. Next time, check that your customers, products and activities can carry the number.' }
+        : { kind: 'miss', title: '🔧 A modest target, still missed', text: 'Small targets are not safer. Plan for something that matters, and make the plan carry it.' };
+  return {
+    ladder, verdict, streak: thinkBigStreak(ladder), path, twoX: Math.round(2 * start * 10) / 10, sales: h.result.sales, x: Math.round(h.result.sales / start * 100) / 100,
+    opps: opportunities(town, rows), next: path ? `To stay on the 2X path, aim for about +${path.target}% next quarter (${SP(path.perQuarter)} on this quarter).` : 'Thinking big is a habit. Which number in your own territory deserves a bolder promise?',
+  };
+}
+
+// ----------------------------------------------------------------------------- persona after each quarter (the spider graph)
+const DIM_TIP = {
+  'Ambition': 'Think bigger: promise a jump you have to stretch for, then build the plan that carries it.',
+  'Realism': 'Check the plan can carry the promise: the right customers, products and activities for the number.',
+  'Risk appetite': 'Back new ground: build at least one or two prospects, and promise a real jump.',
+  'Innovation': 'Use a sharp big idea and lead with the product a customer’s shoppers are asking for.',
+  'Customer balance': 'Balance growing today’s customers with building tomorrow’s.',
+  'Agility': 'Read the news cards and act on them in your plan.',
+  'Discipline': 'Rest tired activities, and spend coins only where they work hard.',
+  'Value focus': 'Push premium products where shoppers want them, and watch profit, not just sales.',
+};
+function personaFor(team, q) {
+  const H = team.history.filter(h => h.q <= q);
+  const d = E.profileDims(H), now = d.last, prev = H.length > 1 ? E.profileDims(H.slice(0, -1)).last : null;
+  const style = E.leaderStyle(now);
+  const ranked = E.DIMENSIONS.slice().sort((a, b) => now[b] - now[a]);
+  const moves = prev ? E.DIMENSIONS.map(k => ({ dim: k, from: prev[k], to: now[k], move: now[k] - prev[k] })).sort((a, b) => b.move - a.move) : [];
+  const grow = ranked[ranked.length - 1] === 'Ambition' || now.Ambition < 50 ? 'Ambition' : ranked[ranked.length - 1];
+  const say = `Your leadership persona this quarter: ${style.name}. ${style.line} Your strongest side was ${ranked[0].toLowerCase()}.${moves[0] && moves[0].move >= 10 ? ` You grew most in ${moves[0].dim.toLowerCase()}.` : ''} To grow next: ${DIM_TIP[grow]}`;
+  return { now, prev, soFar: d.year, style: { name: style.name, line: style.line }, strengths: ranked.slice(0, 2), grow: { dim: grow, tip: DIM_TIP[grow] }, moves: moves.filter(m => Math.abs(m.move) >= 10).slice(0, 3).concat(moves.filter(m => m.move <= -10).slice(-1)).filter((m, i, a) => a.indexOf(m) === i), say };
+}
+
 // ----------------------------------------------------------------------------- big idea
 // How well the player judged their own idea: the odds they gave against what happened.
 function oddsCheck(odds, verdict) {
@@ -174,14 +261,14 @@ function quarterInsights(team, q) {
   const grown = r.rows.filter(x => x.focused && x.prev > 0).sort((x, y) => (y.sales - y.prev) - (x.sales - x.prev));
   if (grown[0] && grown[0].sales > grown[0].prev) add(right, 6, '🏪', `${grown[0].name} was your star customer: ${L(grown[0].prev)} → ${L(grown[0].sales)}.`);
   r.wins.forEach(id => add(right, 9, '🤝', `You won ${cust(id).name} as a new customer. New customers are tomorrow’s sales.`));
-  r.rows.filter(x => x.cross > 0.3 && x.lead === x.hidden && x.focused).forEach(x => add(right, 9, '🔎', `You spotted what shoppers at ${x.name} wanted: ${sku(x.lead)} opened ${L(x.cross)} of new sales there.`));
+  r.rows.filter(x => x.cross > 0.3 && hasL(x.lead, x.hidden) && x.focused).forEach(x => add(right, 9, '🔎', `You spotted what shoppers at ${x.name} wanted: ${sku(x.hidden)} opened ${L(x.cross)} of new sales there.`));
   r.rows.filter(x => x.focused && x.fit != null && x.fit < 0.45).slice(0, 2).forEach(x => add(fix, 7, '🍫', `${sku(x.lead)} did not suit the shoppers at ${x.name}. Read the customer profile before choosing what to push.`));
   r.rows.filter(x => x.status === 'prospect' && x.focused && x.progress >= 0.5).forEach(x => add(tips, 7, '🤝', `${x.name} is ${P(x.progress)} of the way to signing. Keep going next quarter.`));
   if (!d.build.length && q < 4) add(fix, 6, '🧭', 'You did not build any new customer. Today’s customers alone cannot carry growth for long.');
   r.rows.filter(x => x.rivalGain).slice(0, 2).forEach(x => add(fix, 7, '⚔️', `${rival(cust(x.id).intel.rival)} gained ground at ${x.name} while you were away.`));
   const cooling = r.rows.filter(x => x.status !== 'prospect' && x.rel < 35).sort((a2, b) => b.prev - a2.prev)[0];
   if (cooling) add(tips, 7, '❤️', `${cooling.name}’s relationship is down to ${cooling.rel}/100. A cooling customer buys less; visits rebuild trust.`);
-  const hiddenNotUsed = r.rows.find(x => x.hidden && x.status !== 'prospect' && x.lead !== x.hidden && (x.hidden !== 'nourish' || q >= 2));
+  const hiddenNotUsed = r.rows.find(x => x.hidden && x.status !== 'prospect' && !hasL(x.lead, x.hidden) && (x.hidden !== 'nourish' || q >= 2));
   if (hiddenNotUsed && q < 4) add(tips, 5, '🔎', `Re-read what ${hiddenNotUsed.name}’s owner said on your last visit. There may be a product its shoppers want that you have not offered.`);
 
   // activities
@@ -221,14 +308,14 @@ function execSummary(team, q) {
   const name = id => town.customers.find(c => c.id === id).name;
   const acts = activityReport(team, q);
   const top = C.ACT_IDS.filter(a => d.coins[a]).sort((a, b) => d.coins[b] - d.coins[a]).slice(0, 2).map(act);
-  const leads = [...new Set(Object.values(d.lead).filter(x => x !== 'range'))].map(sku);
+  const leads = [...new Set(Object.values(d.lead).flatMap(x => E.leadsOf(x)).filter(x => x !== 'range'))].map(sku);
   const out = [];
   out.push(`You set a ${s.band.toLowerCase()} target of ${SP(s.targetGrowth)} on where the town started, a promise of ${SP(s.promisedJump)} over last quarter${s.promisedJump >= 0.2 ? ', showing a strong growth mindset' : s.promisedJump < 0.06 ? ', a cautious one' : ''}.`);
   out.push(`You chose to grow ${d.grow.length ? list(d.grow.map(name)) : 'no existing customer'}${d.build.length ? ` and build ${list(d.build.map(name))}` : ''}. Your plan leaned on ${list(top) || 'very little activity'}${leads.length ? `, leading with ${list(leads)}` : ' and the full range everywhere'}${r.ho ? `, backed by Head Office (${C.HO_SUPPORT.find(x => x.id === r.ho).name})` : ''}.`);
   out.push(`Sales reached ${L(r.sales)} (${SP(s.actualGrowth)} on the start), so the target was ${s.met ? 'met' : 'missed'}.`);
   // why
   const why = [];
-  const hid = r.rows.filter(x => x.cross > 0.3 && x.lead === x.hidden && x.focused).map(x => x.name);
+  const hid = r.rows.filter(x => x.cross > 0.3 && hasL(x.lead, x.hidden) && x.focused).map(x => x.name);
   if (hid.length) why.push(`The biggest lift came where you matched the product to what shoppers wanted (${list(hid)}).`);
   if (r.wins.length) why.push(`${list(r.wins.map(name))} signed as ${r.wins.length > 1 ? 'new customers' : 'a new customer'}.`);
   const sat = acts.find(x => x.id === 'visits' && /did not translate/.test(x.learning));
@@ -253,9 +340,9 @@ function peers(game, team, q) {
     return {
       id: t.id, name: t.name, town: town.name, sameTown: t.townId === team.townId, me: t.id === team.id,
       target: h.score.targetGrowth, achieved: h.score.actualGrowth, met: h.score.met, band: h.score.band, score: h.score.total, pctPar: h.score.pctPar,
-      coins: d.coins, spent: d.spent, grow: d.grow.map(name), build: d.build.map(name), leads: [...new Set(Object.values(d.lead))].map(sku), ho: h.result.ho,
+      coins: d.coins, spent: d.spent, grow: d.grow.map(name), build: d.build.map(name), leads: [...new Set(Object.values(d.lead).flatMap(x => E.leadsOf(x)))].map(sku), ho: h.result.ho,
       worked: best ? `${best.name}: ${best.learning}` : null, wins: h.result.wins.map(name),
-      hidden: h.result.rows.filter(x => x.cross > 0.3 && x.lead === x.hidden && x.focused).map(x => `${sku(x.lead)} at ${x.name}`),
+      hidden: h.result.rows.filter(x => x.cross > 0.3 && hasL(x.lead, x.hidden) && x.focused).map(x => `${sku(x.hidden)} at ${x.name}`),
     };
   }).sort((a, b) => b.score - a.score);
   const same = rows.filter(x => x.sameTown);
@@ -289,7 +376,7 @@ function marketSurvey(team, q) {
   }).map(x => ({ ...x, move: x.after - x.before })).sort((a, b) => b.move - a.move);
   const untouched = town.customers.filter(c => !team.history.some(hh => E.normalize(hh.decision).focus.includes(c.id)) && r.rows.find(x => x.id === c.id).status === 'prospect').map(c => ({ name: c.name, type: c.typeLabel, potential: c.potential }));
   const interest = {}; // shoppers asking for products we are not pushing there (insight, not instruction)
-  for (const x of r.rows) { const c = town.customers.find(y => y.id === x.id); if (c.intel.hidden && x.lead !== c.intel.hidden.sku && x.status !== 'prospect') (interest[c.intel.hidden.sku] = interest[c.intel.hidden.sku] || []).push(c.typeLabel.toLowerCase()); }
+  for (const x of r.rows) { const c = town.customers.find(y => y.id === x.id); if (c.intel.hidden && !hasL(x.lead, c.intel.hidden.sku) && x.status !== 'prospect') (interest[c.intel.hidden.sku] = interest[c.intel.hidden.sku] || []).push(c.typeLabel.toLowerCase()); }
   const I = town.intel;
   const growth = (r.market / (first.result.market / 1.02)) - 1;
   return {
@@ -314,7 +401,7 @@ function flagsFor(team, k) {
     if (x.status === 'prospect' && x.focused && x.progress >= 0.4) flags.push({ kind: 'closeProspect', id: x.id, text: `${x.name} was close to signing` });
     if (x.rivalGain) flags.push({ kind: 'rival', id: x.id, text: `a rival was gaining at ${x.name}` });
     if (x.status !== 'prospect' && x.rel < 35) flags.push({ kind: 'cooling', id: x.id, text: `${x.name}’s relationship was cooling (${x.rel}/100)` });
-    if (x.hidden && x.status !== 'prospect' && x.lead !== x.hidden && (x.hidden !== 'nourish')) flags.push({ kind: 'underPenetrated', id: x.id, sku: x.hidden, text: `${x.name} was under-penetrated for ${sku(x.hidden)}` });
+    if (x.hidden && x.status !== 'prospect' && !hasL(x.lead, x.hidden) && (x.hidden !== 'nourish')) flags.push({ kind: 'underPenetrated', id: x.id, sku: x.hidden, text: `${x.name} was under-penetrated for ${sku(x.hidden)}` });
   }
   if (r.copiedNext) flags.push({ kind: 'copied', act: r.copiedNext, text: `QuickBite was about to copy ${act(r.copiedNext)}` });
   return flags;
@@ -329,10 +416,10 @@ function retrospective(team, q) {
     let ok;
     switch (f.kind) {
       case 'poorFit': ok = later.every(x => f.ids.every(id => !x.acts[f.act].includes(id))); break;
-      case 'wrongProduct': ok = later.every(x => !x.focus.includes(f.id) || x.lead[f.id] !== f.sku); break;
+      case 'wrongProduct': ok = later.every(x => !x.focus.includes(f.id) || !hasL(x.lead[f.id], f.sku)); break;
       case 'closeProspect': ok = later.some(x => x.focus.includes(f.id)) || team.history.some(x => x.q > k && x.result.wins.includes(f.id)); break;
       case 'rival': case 'cooling': ok = later.some(x => x.acts.visits.includes(f.id) || x.focus.includes(f.id)); break;
-      case 'underPenetrated': ok = later.some(x => x.lead[f.id] === f.sku); break;
+      case 'underPenetrated': ok = later.some(x => hasL(x.lead[f.id], f.sku)); break;
       case 'copied': ok = later[0] ? (later[0].coins[f.act] || 0) <= 25 : true; break;
       default: ok = true;
     }
@@ -447,7 +534,7 @@ function quarterVisual(team, q, game) {
     }),
     news: r.news, copiedNext: r.copiedNext, activities: C.ACTIVITIES.map(a => ({ id: a.id, name: a.name, icon: a.icon })),
     coins: d.coins, idea: d.idea ? { text: d.idea, type: h.idea.type, fit: h.idea.fit, sales: r.ideaSales, summary: h.idea.summary || '' } : null,
-    insights: quarterInsights(team, q), summary: execSummary(team, q), relationships: relationships(team, q), skus: skuReport(team, q), bigIdea: bigIdeaReview(team, q),
+    insights: quarterInsights(team, q), summary: execSummary(team, q), relationships: relationships(team, q), skus: skuReport(team, q), bigIdea: bigIdeaReview(team, q), persona: personaFor(team, q), thinkBig: thinkBigReview(team, q),
     peers: game ? peers(game, team, q) : null, survey: q === 2 ? marketSurvey(team, q) : null, lookBack: q >= 3 ? retrospective(team, q) : null,
   };
 }
@@ -490,7 +577,7 @@ function yearFacts(team) {
     quarters: H.map(h => ({ q: h.q, target: SP(h.score.targetGrowth), band: h.score.band, achieved: SP(h.score.actualGrowth), score: Math.round(h.score.total), wins: h.result.wins.length, idea: h.decision.idea ? h.decision.idea.slice(0, 160) : '' })),
     bestQuarter: best ? best.q : null, bestTake: bestTake ? `Q${bestTake.q}: ${bestTake.line}` : null, biggestMiss: worstMiss ? `Q${worstMiss.q}: ${worstMiss.line}` : null,
     customersWon: H.reduce((s, h) => s + h.result.wins.length, 0),
-    hiddenFound: [...new Set(H.flatMap(h => h.result.rows.filter(x => x.cross > 0.3 && x.lead === x.hidden).map(x => x.name)))],
+    hiddenFound: [...new Set(H.flatMap(h => h.result.rows.filter(x => x.cross > 0.3 && hasL(x.lead, x.hidden)).map(x => x.name)))],
     newsSpotted: `${allNews.filter(n => n.ok).length} of ${allNews.length}`,
     style: style.name, styleLine: style.line, dimensions: dims.year, firstQuarter: dims.first, lastQuarter: dims.last,
   };
@@ -548,7 +635,7 @@ function roomFacts(game, q) {
         spotted: `${h.score.spotted}/${h.score.newsCount}`, newCustomersWon: h.result.wins.length, premiumShare: P(h.result.premiumShare),
         idea: h.decision.idea ? h.decision.idea.slice(0, 200) : '', ideaType: (C.IDEA_TYPES[h.idea.type] || {}).name, ideaAdded: L(h.result.ideaSales),
         topActivity: act(C.ACT_IDS.slice().sort((a, b) => (d.coins[b] || 0) - (d.coins[a] || 0))[0]),
-        hiddenFound: h.result.rows.filter(x => x.cross > 0.3 && x.lead === x.hidden).length,
+        hiddenFound: h.result.rows.filter(x => x.cross > 0.3 && hasL(x.lead, x.hidden)).length,
       };
     }).sort((a, b) => b.score - a.score),
   };
@@ -600,5 +687,5 @@ function templateRoomFilm(game) {
 
 module.exports = {
   quarterFacts, quarterVisual, quarterInsights, templateQuarterScript, yearFacts, templateYearScript, templateProfile, roomFacts, roomVisual, templateRoom, templateRoomFilm,
-  visitNotes, execSummary, activityReport, relationships, skuReport, bigIdeaReview, peers, marketSurvey, retrospective, snapshot, flagsFor, customerVoice, startSku,
+  visitNotes, thinkBigPlan, thinkBigReview, personaFor, pathTo2X, execSummary, activityReport, relationships, skuReport, bigIdeaReview, peers, marketSurvey, retrospective, snapshot, flagsFor, customerVoice, startSku,
 };

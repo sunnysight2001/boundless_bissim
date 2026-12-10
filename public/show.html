@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BOUNDLESS – Report</title>
-<link rel="stylesheet" href="/app.css?v=6">
+<link rel="stylesheet" href="/app.css?v=7">
 <style>
   body { background: #1a100b; }
   .stagewrap { max-width: 1280px; margin: 0 auto; padding: 16px; }
@@ -24,7 +24,7 @@
   .start button { font-size: 22px; padding: 16px 34px; }
   .rise { animation: rise .7s cubic-bezier(.2,.8,.2,1) both; } @keyframes rise { from { opacity: 0; transform: translateY(26px); } }
   .pop { animation: pop .55s cubic-bezier(.2,1.4,.4,1) both; transform-box: fill-box; transform-origin: center; } @keyframes pop { from { opacity: 0; transform: scale(.3); } }
-  .grow-x { animation: growx 1s cubic-bezier(.2,.8,.2,1) both; transform-box: fill-box; transform-origin: left; } @keyframes growx { from { transform: scaleX(0); } }
+  .grow-x { animation: growx 1s cubic-bezier(.2,.8,.2,1) both; transform-box: fill-box; transform-origin: left; } @keyframes growx { from { transform: scaleX(0); } } .grow-y { animation: growy 1s cubic-bezier(.2,.8,.2,1) both; transform-box: fill-box; transform-origin: bottom; } @keyframes growy { from { transform: scaleY(0); } }
   .draw { stroke-dasharray: 2000; animation: draw 2s ease-out both; } @keyframes draw { from { stroke-dashoffset: 2000; } to { stroke-dashoffset: 0; } }
   .flip { animation: flip .8s ease both; backface-visibility: hidden; } @keyframes flip { from { transform: rotateY(90deg); opacity: 0; } }
   .d1 { animation-delay: .25s; } .d2 { animation-delay: .5s; } .d3 { animation-delay: .8s; } .d4 { animation-delay: 1.1s; } .d5 { animation-delay: 1.4s; } .d6 { animation-delay: 1.7s; }
@@ -80,7 +80,7 @@
   </div>
 </div>
 <div class="below" id="below"></div>
-<script src="/common.js?v=5"></script>
-<script src="/report-player.js?v=8"></script>
+<script src="/common.js?v=6"></script>
+<script src="/report-player.js?v=9"></script>
 </body>
 </html>

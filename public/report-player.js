@@ -7,6 +7,7 @@ let SCENES = [], idx = -1, playing = false, audio = new Audio(), timer = null, c
 
 const stage = $('#stage'), sceneEl = $('#scene'), cap = $('#cap');
 const fill = node => h('div', { style: { position: 'absolute', inset: '10px 14px' } }, node);
+const skuName = key => (key === 'range' ? 'the full range' : String(key).split('+').map(k => (META.skus.find(x => x.id === k) || {}).name || k).join(' + '));
 const ACT = id => (META.activities.find(a => a.id === id) || { name: id, icon: '•' });
 function countUp(el, to, { dur = 1400, fmt = x => Math.round(x) } = {}) { const t0 = performance.now(); const f = t => { const k = Math.min(1, (t - t0) / dur); el.textContent = fmt(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); }
 const verdict = n => n.ok ? (n.kind === 'opportunity' ? '✓ Opportunity taken' : '✓ Threat handled') : (n.kind === 'opportunity' ? 'Oops, you missed it' : '✗ The threat hit us');
@@ -115,6 +116,31 @@ function skuChart(rows, W = 760) {
   return hbars(rows.filter(r => r.sales > 0 || r.prev > 0).map((r, i) => ({ label: r.name, value: r.sales, color: SERIES[i % SERIES.length], note: `${r.growth == null ? 'new' : spct(r.growth)} on last quarter, ${pct(r.contribution)} of our sales` })), { fmt: x => lakh(x), width: W });
 }
 
+// Persona radar: this quarter (filled) against last quarter (dashed).
+function personaRadar(P, size = 380) {
+  const sets = [];
+  if (P.prev) sets.push({ name: 'Last quarter', color: 'var(--ink-2)', dash: '4 4', values: P.prev });
+  sets.push({ name: 'This quarter', color: 'var(--s1)', fill: 'var(--s1)', values: P.now });
+  return radar(META.dimensions, sets, { size });
+}
+// Ambition ladder: what was promised (on the start) and what was delivered, quarter by quarter, with the 2X line.
+function ambitionChart(T, W = 720) {
+  const rows = T.ladder, H = 230, L = 50, B = 30, top = Math.max(1.05, ...rows.map(r => Math.max(r.target, r.achieved))) * 1.1;
+  const Y = v => 10 + (H - 10 - B) * (1 - Math.max(0, v) / top), bw = Math.min(46, (W - L - 20) / Math.max(4, rows.length) / 2.6);
+  const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img' });
+  svg.append(s('line', { x1: L, x2: W - 10, y1: Y(1), y2: Y(1), stroke: 'var(--gold)', 'stroke-width': 2, 'stroke-dasharray': '6 4' }), s('text', { x: W - 12, y: Y(1) - 6, 'text-anchor': 'end', 'font-size': 12, 'font-weight': 700, fill: 'currentColor' }, '2X = +100%'));
+  svg.append(s('line', { x1: L, x2: W - 10, y1: Y(0), y2: Y(0), stroke: 'currentColor', opacity: .3 }));
+  rows.forEach((r, i) => {
+    const cx = L + (W - L - 20) * (i + 0.5) / 4;
+    [[r.target, 'var(--s4)', -bw - 2, 'Promised'], [r.achieved, r.met ? 'var(--s3)' : 'var(--s2)', 2, 'Delivered']].forEach(([v, col, dx, lab], k) => {
+      svg.append(tip(s('rect', { x: cx + dx, y: Y(v), width: bw, height: Math.max(2, Y(0) - Y(v)), rx: 4, fill: col, class: 'grow-y', style: `animation-delay:${i * 0.2 + k * 0.1}s` }), `Q${r.q} ${lab}: ${spct(v)}`),
+        s('text', { x: cx + dx + bw / 2, y: Y(v) - 5, 'text-anchor': 'middle', 'font-size': 12, 'font-weight': 700, fill: 'currentColor' }, spct(v)));
+    });
+    svg.append(s('text', { x: cx, y: H - 10, 'text-anchor': 'middle', 'font-size': 12, fill: 'currentColor' }, `Q${r.q} · ${r.band}`));
+  });
+  return svg;
+}
+
 // ----------------------------------------------------------------------------- scene builders
 function quarterScenes(rep) {
   const v = rep.visual, I = v.insights, clip = i => rep.clips && rep.clips[i] ? `/audio/${rep.clips[i]}` : null;
@@ -180,6 +206,15 @@ function quarterScenes(rep) {
           I.tips.length && v.q < 4 ? h('div', { class: 'panel grow rise d3' }, h('div', { class: 'eyebrow', style: { color: 'var(--copper)' } }, '→ Next quarter'), bullets(I.tips.slice(0, 2), 'tips')) : null),
         v.lookBack && v.lookBack.story ? h('div', { class: 'panel rise d4', style: { marginTop: '1vw' } }, h('b', {}, '🔁 Did you learn? '), h('span', { class: 'small' }, v.lookBack.story)) : null);
     } },
+    ...(v.persona ? [{ text: `${v.persona.say} ${v.thinkBig ? `${v.thinkBig.verdict.title.replace(/^\S+\s/, '')}. ${v.thinkBig.next}` : ''}`, clip: null, build(el) {
+      const P = v.persona, T = v.thinkBig;
+      el.append(h('div', { class: 'eyebrow rise' }, 'Your leadership persona'), h('h2', { class: 'rise' }, P.style.name),
+        h('div', { class: 'row', style: { gap: '1.6vw', alignItems: 'stretch', flex: 1, minHeight: 0, marginTop: '.6vw' } },
+          h('div', { class: 'panel pop', style: { width: '42%', display: 'flex', alignItems: 'center' } }, personaRadar(P, 380)),
+          h('div', { class: 'grow', style: { display: 'flex', flexDirection: 'column', gap: '1vw' } },
+            h('div', { class: 'panel rise d2' }, h('div', { class: 'small' }, P.style.line), h('div', { class: 'small', style: { marginTop: '6px' } }, h('b', {}, 'Strongest: '), P.strengths.join(' and ')), h('div', { class: 'small', style: { marginTop: '6px' } }, h('b', {}, `To grow: ${P.grow.dim}. `), P.grow.tip)),
+            T ? h('div', { class: 'panel rise d3' }, h('b', {}, T.verdict.title), h('div', { class: 'small', style: { marginTop: '4px' } }, T.next)) : null)));
+    } }] : []),
   ];
 }
 
@@ -386,15 +421,35 @@ function belowQuarter(rep) {
       { name: 'Par', color: 'var(--ink-2)', dash: '5 4', points: v.salesTrail.filter(p => p.par).map(p => ({ x: p.q, y: p.par })) }], { width: 900, height: 260, fmt: x => lakh(x) })),
       h('div', { class: 'grid g6', style: { marginTop: '10px' } }, [['Sales', lakh(v.sales)], ['Profit', lakh(v.profit)], ['From existing', lakh(v.existingSales)], ['From new', lakh(v.newSales)], ['Premium share', pct(v.premiumShare)], ['Big idea', v.idea && v.idea.sales > 0 ? `+${lakh(v.idea.sales)}` : '—']].map(([l, x]) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, x)))))),
     sec('Customer by customer', 'Each customer you worked on: last quarter (○) to this quarter (●). Pink bars are prospects on their way to signing.', el => el.append(customerChart(v.customers, null, 720),
-      h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', marginTop: '8px' } }, v.customers.filter(c => c.lead).map(c => h('span', { class: `pill ${c.fit >= 0.7 ? 'good' : c.fit < 0.5 ? 'bad' : ''}` }, `${c.name}: led with ${c.lead === 'range' ? 'the full range' : (META.skus.find(x => x.id === c.lead) || {}).name}${c.fit < 0.5 ? ' (did not suit)' : c.fit >= 0.7 ? ' ✓' : ''}`))))),
+      h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', marginTop: '8px' } }, v.customers.filter(c => c.lead).map(c => h('span', { class: `pill ${c.fit >= 0.7 ? 'good' : c.fit < 0.5 ? 'bad' : ''}` }, `${c.name}: led with ${c.lead === 'range' ? 'the full range' : skuName(c.lead)}${c.fit < 0.5 ? ' (did not suit)' : c.fit >= 0.7 ? ' ✓' : ''}`))))),
     sec('Relationships and customer voice', 'Every customer remembers what you did, and what you did not do.', el => el.append(relList(v.relationships, 12))),
     sec('Activity effectiveness', `You used ${v.coinsSpent} of ${v.budget} Cocoa Coins. Colour shows how much the customers you chose like each activity.`, el => el.append(coinChart(I.activities, 720),
       h('div', { class: 'row small', style: { gap: '14px', margin: '6px 0 12px' } }, Object.values(FIT).map(x => h('span', {}, h('i', { class: 'sw', style: { background: x.color } }), x.label))),
       h('div', { style: { overflowX: 'auto' } }, actTable(I.activities)))),
     sec('Products', `Our share of the town’s chocolate: ${pct(v.skus.prevShare)} → ${pct(v.skus.marketShare)} of a ${lakh(v.skus.market)} market.`, el => el.append(skuChart(v.skus.rows, 720),
       h('div', { style: { overflowX: 'auto', marginTop: '10px' } }, h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Customer'), ...v.skus.rows.map(r => h('th', {}, r.name)), h('th', {}, 'Total')),
-        v.skus.customers.map(c => h('tr', {}, h('td', {}, h('b', {}, c.name), c.lead ? h('div', { class: 'tiny muted' }, `led with ${c.lead === 'range' ? 'full range' : (META.skus.find(x => x.id === c.lead) || {}).name}`) : null), ...v.skus.rows.map(r => h('td', { class: 'small' }, c.sku[r.id] > 0.01 ? lakh(c.sku[r.id]) : '—')), h('td', {}, h('b', {}, lakh(c.total))))))),
+        v.skus.customers.map(c => h('tr', {}, h('td', {}, h('b', {}, c.name), c.lead ? h('div', { class: 'tiny muted' }, `led with ${c.lead === 'range' ? 'full range' : skuName(c.lead)}`) : null), ...v.skus.rows.map(r => h('td', { class: 'small' }, c.sku[r.id] > 0.01 ? lakh(c.sku[r.id]) : '—')), h('td', {}, h('b', {}, lakh(c.total))))))),
       h('div', { class: 'row small', style: { marginTop: '10px', gap: '14px' } }, v.skus.rivals.map(r => h('span', { class: 'pill' }, `${r.name}: ${pct(r.share)} share, strong in ${r.stores} stores`))))),
+    v.persona ? sec('Your leadership persona this quarter', 'The spider graph shows how you led this quarter (filled) against last quarter (dashed). It builds into your Leader Profile at the end of the year.', el => {
+      const P = v.persona;
+      el.append(h('div', { class: 'grid two-col' }, h('div', {}, personaRadar(P, 400), P.prev ? h('div', { class: 'row small', style: { gap: '14px' } }, h('span', {}, h('i', { class: 'sw', style: { background: 'var(--s1)' } }), 'This quarter'), h('span', {}, h('i', { class: 'sw', style: { background: 'var(--ink-2)' } }), 'Last quarter')) : null),
+        h('div', {}, h('div', { class: 'eyebrow' }, 'You led as'), h('h2', { style: { margin: '2px 0' } }, P.style.name), h('p', {}, P.style.line),
+          h('p', {}, h('b', {}, 'Strongest: '), P.strengths.join(' and '), '.'),
+          P.moves.length ? h('p', {}, h('b', {}, 'Moved since last quarter: '), P.moves.map(m => `${m.dim} ${m.from} → ${m.to}`).join(', '), '.') : null,
+          h('div', { class: 'coachbox' }, h('b', {}, `To grow next: ${P.grow.dim}. `), P.grow.tip))));
+    }) : null,
+    v.thinkBig ? sec('🚀 Think bigger', 'Unless you think big, you cannot achieve big. Here is your ambition, quarter by quarter, against the 2X line.', el => {
+      const T = v.thinkBig, O = T.opps;
+      el.append(h('div', { class: `coachbox ${T.verdict.kind === 'big' ? 'good' : ''}` }, h('b', {}, T.verdict.title), ' ', T.verdict.text, T.streak >= 2 ? h('div', { class: 'small', style: { marginTop: '4px' } }, `🔥 Think Big streak: ${T.streak} quarters of big promises kept.`) : null),
+        ambitionChart(T),
+        h('div', { class: 'row small', style: { gap: '14px' } }, [['var(--s4)', 'Promised (on where the town started)'], ['var(--s3)', 'Delivered, promise kept'], ['var(--s2)', 'Delivered, promise missed']].map(([c, t]) => h('span', {}, h('i', { class: 'sw', style: { background: c } }), t))),
+        h('div', { class: 'grid g3', style: { marginTop: '10px' } },
+          h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Where you are'), h('div', { class: 'v' }, `${T.x.toFixed(2)}X`), h('div', { class: 'small muted' }, `${lakh(T.sales)} of ${lakh(T.twoX)}`)),
+          h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Next quarter on the 2X path'), h('div', { class: 'v' }, T.path ? `+${T.path.target}%` : '—'), h('div', { class: 'small muted' }, T.path ? `${spct(T.path.perQuarter)} on this quarter` : 'The game is over; the habit is not.')),
+          h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Money on the table'), h('div', { class: 'v' }, lakh(O.prospects.value + O.shelf.value)), h('div', { class: 'small muted' }, 'a quarter, from prospects and shelf we do not own yet'))),
+        h('p', { style: { marginTop: '10px' } }, h('b', {}, 'Next: '), T.next),
+        h('ul', { class: 'clean small' }, O.prospects.count ? h('li', {}, `🌱 Prospects worth ${lakh(O.prospects.value)} a quarter: ${O.prospects.top.join(', ')}.`) : null, O.shelf.value > 0 ? h('li', {}, `📈 Shelf rivals still hold in our stores: about ${lakh(O.shelf.value)} (${O.shelf.top.join(', ')}).`) : null, O.hints.count ? h('li', {}, `📝 ${O.hints.count} owners hinted at demand we have not served: ${O.hints.names.join(', ')}.`) : null));
+    }) : null,
     bi ? sec('Your big idea, revisited', 'What you intended, what you did, and what happened.', el => el.append(h('div', { class: 'grid g2' },
       qa('1. Your bold move', bi.idea), qa('2. What you said needs to be done', bi.actionsPlanned), qa('3. What you said must go right', bi.csf), qa('4. Your odds of success', bi.odds == null ? '' : `${bi.odds}%`),
       qa('5. What actually happened in your plan?', bi.actionsTaken.join('; ')), qa('6. Did it work?', h('span', {}, h('span', { class: `pill ${bi.verdict === 'Succeeded' ? 'good' : bi.verdict === 'Partly succeeded' ? '' : 'bad'}` }, bi.verdict), bi.added > 0 ? (bi.verdict === 'Did not work' ? ` It added only ${lakh(bi.added)}.` : ` It added ${lakh(bi.added)}.`) : '', bi.linked ? '' : ' No activity in your plan backed it, so it delivered only half its value.')),

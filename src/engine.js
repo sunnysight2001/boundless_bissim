@@ -47,12 +47,16 @@ function initialState(town) {
 function emptyDecision() {
   return { target: 15, grow: [], build: [], lead: {}, acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, []])), digital: 0, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '', ideaCsf: '', ideaOdds: null };
 }
-const mixOf = lead => (lead && SKU[lead] && SKU[lead].premium ? 'premium' : lead === 'range' || lead === 'nourish' ? 'balanced' : 'everyday');
+// A lead can be one product, several ('dark70+celebration', up to 3) or the full range ('range').
+const leadsOf = key => String(key || 'range').split('+').filter(Boolean);
+const leadKey = v => (Array.isArray(v) ? (v.length ? [...new Set(v.map(String))].slice(0, 3).join('+') : 'range') : String(v || 'range'));
+const hasLead = (key, s) => !!key && !!s && leadsOf(key).includes(s);
+const mixOf = lead => { const L = leadsOf(lead).filter(s => SKU[s]); if (!L.length || lead === 'range' || L.includes('nourish')) return 'balanced'; const prem = L.filter(s => SKU[s].premium).length; return prem === L.length ? 'premium' : prem ? 'balanced' : 'everyday'; };
 // Fill in what the engine derives: the chosen customers, mix groups and coins per activity.
 function normalize(d) {
   const acts = Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, [...new Set(((d.acts || {})[a] || []).map(String))]]));
   const grow = (d.grow || []).map(String), build = (d.build || []).map(String), focus = [...grow, ...build];
-  const lead = Object.fromEntries(focus.map(id => [id, (d.lead || {})[id] || 'range']));
+  const lead = Object.fromEntries(focus.map(id => [id, leadKey((d.lead || {})[id])]));
   const coins = Object.fromEntries(C.ACT_IDS.map(a => [a, a === 'digital' ? (C.DIGITAL_LEVELS[d.digital || 0] || C.DIGITAL_LEVELS[0]).coins : acts[a].length * COST[a]]));
   return { ...d, grow, build, focus, lead, acts, digital: Number(d.digital || 0), ho: d.ho || '', mix: Object.fromEntries(focus.map(id => [id, mixOf(lead[id])])), coins, spent: sum(Object.values(coins)) };
 }
@@ -62,7 +66,10 @@ const jumpOf = (state, target) => C.promisedJump(target, state.lastSales, state.
 // How well a lead product suits a customer's shoppers (0–1). 'range' = the full range: safe, never brilliant.
 function fitOf(c, lead, q) {
   if (lead === 'range') { const f = C.SKU_IDS.filter(s => s !== 'nourish' || q >= 3).map(s => c.fit[s]).sort((a, b) => b - a); return 0.9 * (f[0] + f[1] + f[2]) / 3; }
-  return c.fit[lead] ?? 0.3;
+  const f = leadsOf(lead).map(s => c.fit[s] ?? 0.3);
+  if (f.length === 1) return f[0];
+  // several products: the best one carries it, a poor one drags it down, and focus is a little thinner
+  return Math.max(0, 0.6 * Math.max(...f) + 0.4 * sum(f) / f.length - 0.03 * (f.length - 1));
 }
 function bestLead(c, q) { return C.SKU_IDS.filter(s => s !== 'nourish' || q >= 3).sort((a, b) => (c.fit[b] + 0.3 * SKU[b].margin) - (c.fit[a] + 0.3 * SKU[a].margin))[0]; }
 
@@ -80,7 +87,8 @@ function validate(town, state, raw, q) {
   if (!d.focus.length) errs.push('Choose at least one customer.');
   for (const id of d.focus) {
     const l = d.lead[id];
-    if (l !== 'range' && !SKU[l]) errs.push('Choose a lead product for every chosen customer.');
+    if (l !== 'range' && (leadsOf(l).length > 3 || !leadsOf(l).every(s => SKU[s]))) errs.push('Choose up to 3 lead products (or the full range) for every chosen customer.');
+    if (q < 3 && hasLead(l, 'nourish')) errs.push('Nourish Cacao launches in Q3.');
     if (l === 'nourish' && q < 3) errs.push('Nourish Cacao launches in Q3.');
   }
   for (const a of C.CUSTOMER_ACTS) if (d.acts[a].some(id => !d.focus.includes(id))) errs.push('Activities can only go to customers you chose.');
@@ -106,7 +114,7 @@ function applyPulse(state, raw, pulse) {
     (state.customers[pulse.swapIn].status === 'prospect' ? d.build : d.grow).push(pulse.swapIn);
     if (d.grow.length > 3 || d.build.length > 3) throw new Error('That swap would give you more than 3 customers in one group.');
     for (const a of C.CUSTOMER_ACTS) d.acts[a] = d.acts[a].map(id => (id === pulse.swapOut ? pulse.swapIn : id));
-    d.lead[pulse.swapIn] = pulse.swapLead || 'range'; delete d.lead[pulse.swapOut];
+    d.lead[pulse.swapIn] = leadKey(pulse.swapLead); delete d.lead[pulse.swapOut];
   }
   const moves = (pulse.moves || []).filter(m => m && m.act);
   if (moves.length > C.PULSE_MAX_MOVES) throw new Error(`Move at most ${C.PULSE_MAX_MOVES} activities at the pulse.`);
@@ -135,14 +143,14 @@ function evalTest(test, ctx) {
     case 'focusTag': return d.focus.filter(id => cust(id).tags.includes(t.tag) && (!t.mix || d.mix[id] === t.mix)).length >= (t.min || 1);
     case 'focusProspect': return d.focus.filter(id => state.customers[id].status === 'prospect' && (!t.tag || cust(id).tags.includes(t.tag)) && (!t.mix || d.mix[id] === t.mix)).length >= (t.min || 1);
     case 'mixCount': return d.focus.filter(id => d.mix[id] === t.mix && (!t.tag || cust(id).tags.includes(t.tag))).length >= t.min;
-    case 'nourish': return d.focus.some(id => d.lead[id] === 'nourish' && cust(id).fit.nourish >= t.minFit);
+    case 'nourish': return d.focus.some(id => hasLead(d.lead[id], 'nourish') && cust(id).fit.nourish >= t.minFit);
     case 'reduceCopied': { const c = state.copied.find(x => x.fromQ === q - 1); return !c || coins(c.activity) <= t.max; }
     case 'avoid': return sum(t.activities.map(a => (d.acts[a] || []).filter(id => cust(id).tags.includes(t.tag)).length * COST[a])) <= t.max;
     default: return false;
   }
 }
 function matches(effect, c, d) {
-  if (effect.nourishFit) return d.lead[c.id] === 'nourish' && c.fit.nourish >= 0.8;
+  if (effect.nourishFit) return hasLead(d.lead[c.id], 'nourish') && c.fit.nourish >= 0.8;
   if (effect.tag === 'all') return true;
   if (effect.tag === 'focus') return d.focus.includes(c.id);
   return c.tags.includes(effect.tag);
@@ -220,10 +228,10 @@ function runQuarter(town, prev, raw, q, opts = {}) {
       if (s.status === 'existing') s.base = s.base * (1 + C.NATURAL_GROWTH);
       // hidden potential: leading with the product this store's shoppers secretly want opens a new stream of sales
       const hid = c.intel.hidden;
-      if (hid && lead === hid.sku && (hid.sku !== 'nourish' || q >= 3)) { const goal = Math.max(s.base, c.potential) * C.TUNE.cross * (0.6 + 0.4 * E); s.cross = s.cross + 0.6 * Math.max(0, goal - s.cross); } // a new product builds over two quarters
+      if (hid && hasLead(lead, hid.sku) && (hid.sku !== 'nourish' || q >= 3)) { const goal = Math.max(s.base, c.potential) * C.TUNE.cross * (0.6 + 0.4 * E) * (leadsOf(lead).length > 1 ? 0.85 : 1); s.cross = s.cross + 0.6 * Math.max(0, goal - s.cross); } // a new product builds over two quarters
       else s.cross *= 0.85;
       crossSales = s.cross; sales += crossSales;
-      if (lead === 'nourish' && q >= 3) { nourishExtra = Math.max(sales, c.base) * 0.10 * c.fit.nourish; sales += nourishExtra; }
+      if (hasLead(lead, 'nourish') && q >= 3) { nourishExtra = Math.max(sales, c.base) * 0.10 * c.fit.nourish / Math.sqrt(leadsOf(lead).length); sales += nourishExtra; }
     }
     // town-wide pushes
     if (sales && d.digital) sales *= 1 + C.TUNE.digital * d.digital * c.aff.digital;
@@ -258,7 +266,7 @@ function runQuarter(town, prev, raw, q, opts = {}) {
       const core = Math.max(0, sales - crossSales - nourishExtra), keep = Math.min(core, baseline || core), extra = core - keep;
       const sh = s.share, tot = sum(Object.values(sh)) || 1;
       for (const k of Object.keys(sh)) skuSales[k] += keep * sh[k] / tot;
-      if (lead && lead !== 'range' && extra > 0) { skuSales[lead] += extra * 0.7; for (const k of Object.keys(sh)) skuSales[k] += extra * 0.3 * sh[k] / tot; }
+      if (lead && lead !== 'range' && extra > 0) { const L = leadsOf(lead), fw = sum(L.map(k => c.fit[k] || 0.1)); for (const k of L) skuSales[k] += extra * 0.7 * (c.fit[k] || 0.1) / fw; for (const k of Object.keys(sh)) skuSales[k] += extra * 0.3 * sh[k] / tot; }
       else for (const k of Object.keys(sh)) skuSales[k] += extra * sh[k] / tot;
       if (crossSales) skuSales[c.intel.hidden.sku] += crossSales;
       skuSales.nourish += nourishExtra;
@@ -463,5 +471,5 @@ function leaderStyle(dims) {
 
 module.exports = { _parReset,
   buildTown, initialState, emptyDecision, normalize, validate, applyPulse, runQuarter, resolveQuarter, pulsePreview, parFor, parDecision,
-  score, strategyPoint, profileDims, leaderStyle, DIMENSIONS, evalTest, fitOf, bestLead, mixOf, budgetOf, jumpOf, ideaLinked, COST,
+  score, strategyPoint, profileDims, leaderStyle, DIMENSIONS, evalTest, fitOf, bestLead, mixOf, leadsOf, leadKey, hasLead, budgetOf, jumpOf, ideaLinked, COST,
 };

@@ -105,7 +105,7 @@ function teamView(team, forAdmin = false) {
     town: { id: town.id, name: town.name, character: town.character, invites: town.invites, color: town.color, customers, intel: town.intel, products: productView(team) },
     quarter: q, phase: g.phase, deadline: g.deadline,
     lastSales: r1(team.state.lastSales), lastSalesExact: team.state.lastSales, startSales: team.state.startSales, naturalGrowth: C.NATURAL_TARGET, credible: team.state.credible !== false,
-    cumulative: Math.round((team.state.lastSales / team.state.startSales - 1) * 100) / 100, snapshot: R.snapshot(team),
+    cumulative: Math.round((team.state.lastSales / team.state.startSales - 1) * 100) / 100, snapshot: R.snapshot(team), thinkBig: R.thinkBigPlan(team),
     peersInTown: g.teams.filter(t => !t.revoked && t.townId === team.townId && t.id !== team.id).map(t => t.name),
     copiedActivity: (team.state.copied.find(c => c.fromQ === q - 1) || {}).activity || null,
     news: q ? newsFor(team, q).map(publicCard) : [],
@@ -144,7 +144,7 @@ function cleanDecision(d) {
   const txt = (x, n) => String(x || '').slice(0, n);
   return {
     target: Math.round(Number(d.target) || 0), grow: ids(d.grow).slice(0, 3), build: ids(d.build).slice(0, 3),
-    lead: Object.fromEntries(Object.entries(d.lead || {}).slice(0, 6).map(([k, v]) => [String(k), String(v)])),
+    lead: Object.fromEntries(Object.entries(d.lead || {}).slice(0, 6).map(([k, v]) => [String(k), E.leadKey(Array.isArray(v) ? v.slice(0, 3) : String(v).split('+').slice(0, 3))])),
     acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, ids((d.acts || {})[a])])),
     digital: Math.max(0, Math.min(2, Math.round(Number(d.digital) || 0))), ho: C.HO_SUPPORT.some(h => h.id === d.ho) ? d.ho : '',
     idea: txt(d.idea, 1500), ideaWhy: txt(d.ideaWhy, 400), ideaHow: txt(d.ideaHow, 400), ideaGoal: txt(d.ideaGoal, 400), ideaCsf: txt(d.ideaCsf, 400),
