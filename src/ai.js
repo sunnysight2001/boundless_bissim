@@ -77,7 +77,7 @@ Write exactly 7 paragraphs, one per scene, 220-300 words in total, each 2-3 shor
 3 the numbers: sales, profit, new-customer sales and which product grew (topProduct),
 4 customers: wins, and one customer's own voice from relationships (quote it), with why the relationship moved,
 5 activities: one that worked and one that did not, using whatHappened and learning (why it worked or failed),
-6 the news (opportunity taken, or "Oops, you missed it") and the big idea's verdict,
+6 the news (opportunity taken, or "Oops, you missed it") and the big idea's verdict, with oddsCheck if given (the odds they gave themselves vs what happened),
 7 one thing that went right (wentWell), one to fix (toFix) and one tip (tipsForNextQuarter); if lookBack is given, mention it; end with one question; if watchOut.finalQuarter is true, link the lesson to their own territories instead of next quarter.
 Speak to one manager ("you"), not a team.
 Plain words a new sales manager understands at once; no jargon.

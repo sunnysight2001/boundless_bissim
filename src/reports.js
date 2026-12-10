@@ -122,6 +122,14 @@ function skuReport(team, q) {
 }
 
 // ----------------------------------------------------------------------------- big idea
+// How well the player judged their own idea: the odds they gave against what happened.
+function oddsCheck(odds, verdict) {
+  if (odds == null) return '';
+  const won = verdict === 'Succeeded', part = verdict === 'Partly succeeded';
+  if (odds >= 70) return won ? `You gave it ${odds}% and it delivered. Good judgement.` : `You gave it ${odds}%, but it ${part ? 'only partly worked' : 'did not work'}. Which success factor did you take for granted?`;
+  if (odds <= 30) return won ? `You gave it only ${odds}%, yet it worked. Back yourself a little more.` : `You gave it ${odds}%, and it ${part ? 'partly worked' : 'did not work'}. If you doubted it, why spend the quarter on it? Pick an idea you believe in.`;
+  return won ? `You gave it ${odds}% and it worked. The success factors you named held up.` : part ? `You gave it ${odds}%: about right, it partly worked.` : `You gave it ${odds}% and it did not work. Look again at the success factors you named.`;
+}
 function bigIdeaReview(team, q) {
   const town = townOf(team.townId), h = hist(team, q), d = E.normalize(h.decision), r = h.result;
   if (!d.idea || d.idea.trim().length < 12) return null;
@@ -135,7 +143,7 @@ function bigIdeaReview(team, q) {
       : fit < 0.4 ? 'The idea was too general. Name a real place, a real group of shoppers and a reason to buy now.'
         : 'A sensible idea, but it was not sharp enough to stand out. Tie it to this quarter’s news or a specific customer.';
   return {
-    idea: d.idea, opportunity: d.ideaWhy || '', actionsPlanned: d.ideaHow || '', intended: d.ideaGoal || '', type: (C.IDEA_TYPES[type] || {}).name || 'Other', fit,
+    idea: d.idea, opportunity: d.ideaWhy || '', actionsPlanned: d.ideaHow || '', intended: d.ideaGoal || '', csf: d.ideaCsf || '', odds: d.ideaOdds ?? null, oddsCheck: oddsCheck(d.ideaOdds, verdict), type: (C.IDEA_TYPES[type] || {}).name || 'Other', fit,
     actionsTaken: did, linked, added: r.ideaSales, verdict, learning, summary: h.idea.summary || '', reach: h.idea.reach || '',
   };
 }
@@ -415,7 +423,7 @@ function quarterFacts(team, q, game) {
     newCustomersWon: r.wins.map(id => cust(id).name),
     activities: acts.map(a => ({ activity: a.name, where: a.customers.join(', '), whatHappened: a.what, learning: a.learning })),
     relationships: rel.slice(0, 4).map(x => ({ customer: x.name, from: x.before, to: x.after, why: x.reasons.slice(0, 2).map(y => y.text), voice: x.voice })),
-    bigIdea: bi ? { text: bi.idea.slice(0, 300), verdict: bi.verdict, learning: bi.learning, added: L(r.ideaSales), reach: bi.reach } : null,
+    bigIdea: bi ? { text: bi.idea.slice(0, 300), verdict: bi.verdict, learning: bi.learning, added: L(r.ideaSales), reach: bi.reach, yourOdds: bi.odds, oddsCheck: bi.oddsCheck } : null,
     news: r.news.map(n => ({ title: n.title, kind: n.kind, outcome: n.ok ? (n.kind === 'opportunity' ? 'opportunity taken' : 'threat handled') : (n.kind === 'opportunity' ? 'opportunity missed' : 'threat hit us'), line: n.line })),
     wentWell: ins.right.map(x => x.text), toFix: ins.fix.map(x => x.text), tipsForNextQuarter: ins.tips.map(x => x.text),
     marketSurvey: q === 2 ? 'This report includes a market survey: how the town is changing and where share is moving.' : null,

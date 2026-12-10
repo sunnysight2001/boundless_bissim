@@ -26,7 +26,7 @@ async function seed() {
     for (const [i, t] of teams.entries()) {
       const town = E.buildTown(t.townId);
       const plan = i === 3 ? randomPlan(town, t.state, q, rnd) : smartPlan(town, t.state, q, i === 2 ? { target: Math.round((t.state.lastSales / t.state.startSales - 1) * 100) + 8 } : {});
-      plan.idea = ideas[(i + q) % 4]; plan.ideaWhy = 'A local moment where our shoppers gather.'; plan.ideaHow = 'Sampling and an event at the customers nearby.'; plan.ideaGoal = 'More trial and one new store.'; if (i === 3) plan.idea = '';
+      plan.idea = ideas[(i + q) % 4]; plan.ideaWhy = 'A local moment where our shoppers gather.'; plan.ideaHow = 'Sampling and an event at the customers nearby.'; plan.ideaGoal = 'More trial and one new store.'; plan.ideaCsf = 'The store owner agrees; stock reaches the counter in time.'; plan.ideaOdds = [75, 50, 90, 25][i]; if (i === 3) plan.idea = '';
       if (E.validate(town, t.state, plan, q).length) continue;
       await call('POST', '/api/lock', { decision: plan }, ck[t.id]);
     }

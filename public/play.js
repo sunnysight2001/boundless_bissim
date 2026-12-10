@@ -22,7 +22,7 @@ async function load(first) {
   else updateLight();
 }
 function blankDraft() {
-  return { target: Math.max(0, Math.round(ME.cumulative * 100) + 10), grow: [], build: [], lead: {}, acts: Object.fromEntries(META.customerActs.map(a => [a, []])), digital: 1, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '' };
+  return { target: Math.max(0, Math.round(ME.cumulative * 100) + 10), grow: [], build: [], lead: {}, acts: Object.fromEntries(META.customerActs.map(a => [a, []])), digital: 1, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '', ideaCsf: '', ideaOdds: null };
 }
 function loadDraft() {
   const saved = ME.quarter ? localStorage.getItem(key()) : null;
@@ -252,7 +252,7 @@ function wizard(m) {
     h('div', { class: 'grow small muted' }, `Target ${spct(D.target / 100)} (${bandOf(D.target).label}) · grow ${D.grow.length}, build ${D.build.length} · ${sp}/${b} coins${D.ho ? ' · HO support' : ''}`),
     step < 5 ? h('button', { class: 'gold', onclick: () => { step++; render(); window.scrollTo(0, 0); } }, 'Next →') : null));
 }
-function doneStep(i) { return [true, focus().length > 0, focus().length > 0 && focus().every(id => D.lead[id]), spent() > 0 && spent() <= budget(D.target), D.idea.trim().length > 10, false][i]; }
+function doneStep(i) { return [true, focus().length > 0, focus().length > 0 && focus().every(id => D.lead[id]), spent() > 0 && spent() <= budget(D.target), (D.idea || '').trim().length > 10, false][i]; }
 
 function stepTarget(b) {
   const nowCum = ME.cumulative, pills = h('div'), big = h('div', { class: 'big' }), tgt = h('div', { class: 'serif', style: { fontSize: '28px' } }), jumpEl = h('div', { class: 'serif', style: { fontSize: '28px' } });
@@ -335,11 +335,17 @@ function hoCard() {
 }
 
 function stepIdea(b) {
-  const f = (k, label, ph, rows) => h('div', {}, h('label', {}, label), h('textarea', { maxlength: k === 'idea' ? 1500 : 400, placeholder: ph, style: { minHeight: rows }, oninput: e => { D[k] = e.target.value; saveDraft(); } }, D[k] || ''));
-  b.append(h('div', { class: 'card' }, h('h2', {}, '5. Your big idea'), h('p', { class: 'muted' }, 'One move that goes beyond routine: local, specific, timely. Your report will come back to it: what you intended, what you did, and what happened.'),
-    f('idea', 'The idea', 'Our idea this quarter…', '90px'),
-    h('div', { class: 'grid g3' }, f('ideaWhy', 'The opportunity', 'Which shoppers, place or moment?', '70px'), f('ideaHow', 'The actions', 'Which activities and customers carry it?', '70px'), f('ideaGoal', 'The outcome you expect', 'What will be different if it works?', '70px')),
-    h('p', { class: 'small muted' }, 'An idea with no matching activity in your plan delivers only half its value.')));
+  const f = (k, label, ph, rows) => h('div', {}, label ? h('label', {}, label) : null, h('textarea', { maxlength: k === 'idea' ? 1500 : 400, placeholder: ph, style: { minHeight: rows }, oninput: e => { D[k] = e.target.value; saveDraft(); } }, D[k] || ''));
+  const ODDS = [[25, 'Long shot'], [50, 'Even chance'], [75, 'Likely'], [90, 'Almost sure']];
+  const num = (n, t, sub) => h('div', { class: 'row', style: { gap: '10px', alignItems: 'flex-start', marginTop: '14px' } }, h('div', { class: 'qnum' }, n), h('div', { class: 'grow' }, h('b', {}, t), h('div', { class: 'small muted' }, sub)));
+  b.append(h('div', { class: 'card' }, h('h2', {}, '5. Your big idea'),
+    h('p', { class: 'muted' }, `One bold move that goes beyond routine and helps you hit your ${spct(D.target / 100)} target. Answer four simple questions. Your report will come back to each answer.`),
+    num(1, 'What is your bold move?', 'The idea in one or two lines: where, for whom, and why now.'), f('idea', '', 'e.g. A late-night tasting stall at Brew & Books Café during exam week, with a reel contest for students.', '80px'),
+    num(2, 'What needs to be done?', 'The steps, and which customers and activities in your plan carry it.'), f('ideaHow', '', 'e.g. Sampling and an event at the café, digital posts on student groups, Mini Moments on the counter.', '70px'),
+    num(3, 'What must go right?', 'The critical success factors: the two or three things without which it fails.'), f('ideaCsf', '', 'e.g. The café owner agrees to stay open late; stock reaches the counter before exam week; students share the reels.', '70px'),
+    num(4, 'How likely is it to succeed?', 'Your honest judgement. The report checks it against what happens.'),
+    h('div', { class: 'mixbtns', style: { marginTop: '6px' } }, ODDS.map(([v, t]) => h('button', { class: D.ideaOdds === v ? 'on' : '', onclick: () => { D.ideaOdds = v; saveDraft(); render(); } }, `${t} · ${v}%`))),
+    h('p', { class: 'small muted', style: { marginTop: '14px' } }, 'An idea with no matching activity in your plan delivers only half its value.')));
 }
 
 function summary(d) {
@@ -348,7 +354,7 @@ function summary(d) {
     h('div', {}, h('div', { class: 'small muted' }, 'Target'), h('div', { class: 'serif', style: { fontSize: '28px' } }, `${spct(d.target / 100)} · ${bandOf(d.target).label}`)),
     h('div', {}, h('div', { class: 'small muted' }, 'Customers and lead product'), F.map(id => h('div', { class: 'small' }, `${(d.grow || []).includes(id) ? '📈' : '🌱'} ${cust(id)?.name} – ${SKU((d.lead || {})[id] || 'range').name}`))),
     h('div', {}, h('div', { class: 'small muted' }, 'Activities'), META.customerActs.filter(a => (d.acts[a] || []).length).map(a => h('div', { class: 'small' }, `${ACT(a).name}: ${d.acts[a].map(id => cust(id)?.name).join(', ')}`)), h('div', { class: 'small' }, `Digital: ${META.digitalLevels[d.digital || 0].name}`), d.ho ? h('div', { class: 'small' }, `Head Office: ${META.hoSupport.find(x => x.id === d.ho).name}`) : null),
-    h('div', {}, h('div', { class: 'small muted' }, 'Big idea'), h('div', { class: 'small' }, d.idea || '—')));
+    h('div', {}, h('div', { class: 'small muted' }, 'Big idea'), h('div', { class: 'small' }, d.idea || '—'), d.ideaHow ? h('div', { class: 'tiny muted' }, `To do: ${d.ideaHow}`) : null, d.ideaCsf ? h('div', { class: 'tiny muted' }, `Must go right: ${d.ideaCsf}`) : null, d.ideaOdds != null ? h('div', { class: 'tiny muted' }, `Your odds: ${d.ideaOdds}%`) : null));
 }
 
 function stepReview(b) {
@@ -357,7 +363,8 @@ function stepReview(b) {
   if (spent() > B) problems.push(`Your plan uses ${spent()} coins; you have ${B}.`);
   if (D.ho && !(ME.credible && jumpFor(D.target) >= META.hoMinJump)) problems.push('Head Office support is not available for this target. Remove it on step 4.');
   if (focus().some(id => !META.customerActs.some(a => D.acts[a].includes(id)))) problems.push('A chosen customer gets no activity at all. It will notice. You can still lock.');
-  if (D.idea.trim().length < 12) problems.push('Your big idea is empty or very short. You can still lock, but it will add nothing.');
+  if ((D.idea || '').trim().length < 12) problems.push('Your big idea is empty or very short. You can still lock, but it will add nothing.');
+  else if (!(D.ideaHow || '').trim() || !(D.ideaCsf || '').trim() || D.ideaOdds == null) problems.push('Your big idea is missing what needs to be done, what must go right, or your odds. You can still lock.');
   b.append(h('div', { class: 'card' }, h('h2', {}, '6. Review and lock'), summary(decision()),
     h('p', { class: 'small muted' }, `Coins: ${spent()} of ${B}${B - spent() > 0 ? ` (${B - spent()} unspent stay in profit)` : ''}.`),
     problems.length ? h('div', { style: { marginTop: '10px' } }, problems.map(p => h('div', { class: 'pill bad', style: { margin: '3px 0' } }, p))) : null,

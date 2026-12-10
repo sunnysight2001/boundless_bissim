@@ -147,7 +147,8 @@ function cleanDecision(d) {
     lead: Object.fromEntries(Object.entries(d.lead || {}).slice(0, 6).map(([k, v]) => [String(k), String(v)])),
     acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, ids((d.acts || {})[a])])),
     digital: Math.max(0, Math.min(2, Math.round(Number(d.digital) || 0))), ho: C.HO_SUPPORT.some(h => h.id === d.ho) ? d.ho : '',
-    idea: txt(d.idea, 1500), ideaWhy: txt(d.ideaWhy, 400), ideaHow: txt(d.ideaHow, 400), ideaGoal: txt(d.ideaGoal, 400),
+    idea: txt(d.idea, 1500), ideaWhy: txt(d.ideaWhy, 400), ideaHow: txt(d.ideaHow, 400), ideaGoal: txt(d.ideaGoal, 400), ideaCsf: txt(d.ideaCsf, 400),
+    ideaOdds: d.ideaOdds == null || d.ideaOdds === '' ? null : Math.max(0, Math.min(100, Math.round(Number(d.ideaOdds) || 0))),
   };
 }
 
@@ -282,8 +283,10 @@ function yearVisual(team) {
 // ----------------------------------------------------------------------------- big ideas
 async function judgeIdea(team, q) {
   const cur = tq(team, q);
-  const idea = cur.locked && cur.locked.decision.idea;
-  const out = await AI.classifyIdea(game().settings, { idea, town: townOf(team), q, news: newsFor(team, q) });
+  const d = cur.locked && cur.locked.decision, idea = d && d.idea;
+  // The judge reads the whole idea: the bold move, what must be done and what must go right.
+  const full = idea && [idea, d.ideaHow && `What needs to be done: ${d.ideaHow}`, d.ideaCsf && `Critical success factors: ${d.ideaCsf}`].filter(Boolean).join('\n');
+  const out = await AI.classifyIdea(game().settings, { idea: full, town: townOf(team), q, news: newsFor(team, q) });
   const now = tq(team, q);
   if (now.locked && now.locked.decision.idea === idea && !(now.idea && now.idea.override)) { now.idea = out; store.save(); }
 }

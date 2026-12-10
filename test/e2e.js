@@ -20,6 +20,7 @@ function client() {
     return { status: res.status, data };
   };
 }
+const i_bi = v => v.bigIdea && v.bigIdea.actionsPlanned;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 (async () => {
@@ -56,7 +57,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         const state = { customers: Object.fromEntries(me.town.customers.map(c => [c.id, { status: c.status, progress: c.progress, fatigue: c.fatigue, lastSales: c.lastSales, rel: c.rel }])), copied: me.copiedActivity ? [{ activity: me.copiedActivity, fromQ: q - 1 }] : [], ideaTypes: [], lastSales: me.lastSales, startSales: me.startSales, credible: me.credible };
         const plan = smartPlan(town, state, q, { target: Math.round(me.cumulative * 100) + 12, ho: false });
         plan.idea = i === 2 ? '' : 'Run a Cacao Nation tasting stall at the town fair with a selfie corner and a quiz for families, and give winners a mini pack.';
-        plan.ideaWhy = 'Families at the fair'; plan.ideaHow = 'A stall, sampling and a quiz'; plan.ideaGoal = 'Two new stores and more family packs';
+        plan.ideaWhy = 'Families at the fair'; plan.ideaHow = 'A stall, sampling and a quiz'; plan.ideaGoal = 'Two new stores and more family packs'; plan.ideaCsf = 'The fair committee gives us a stall; stock arrives on time'; plan.ideaOdds = 75;
         const prop = await p.b('POST', '/api/draft', { decision: plan });
         assert(prop.data.ok, 'draft saved');
         if (i === 1 && q === 2) continue; // this player forgets to lock once → fallback
@@ -114,6 +115,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       assert(v.relationships.length && v.relationships.some(x => x.voice), 'relationships with customer voice');
       assert(v.skus.rows.length >= 4 && v.skus.customers.length, 'product report');
       assert(v.peers && v.peers.sameTown.length === 2, 'peers from the same town');
+      if (i_bi(v)) assert(v.bigIdea.odds === 75 && v.bigIdea.csf && v.bigIdea.oddsCheck, 'big idea review keeps the odds and success factors');
       if (q === 2) assert(v.survey && v.survey.rivals.length === 3, 'Q2 market survey');
       if (q === 3) assert(v.lookBack && typeof v.lookBack.story === 'string', 'Q3 look-back');
       assert((await players[0].a('GET', `/api/report/${q}/${st.teams[1].id}`)).status === 400, 'cannot see another team');

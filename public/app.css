@@ -100,3 +100,4 @@ table.matrix td.cell.on .box { background: var(--teal); border-color: var(--teal
 .ho { border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; background: #fff; } .ho.on { border-color: var(--teal); background: var(--teal-2); } .ho.off { opacity: .45; cursor: not-allowed; }
 .thumb { width: 72px; height: 54px; border-radius: 8px; background-size: cover; background-position: center; flex: none; } .note { background: #fdf1d6; border-radius: 8px; padding: 6px 8px; margin-top: 6px; }
 @media (max-width: 700px) { .mshot { width: 100%; } }
+.qnum { width: 28px; height: 28px; border-radius: 50%; background: var(--gold); color: var(--cocoa); font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; }

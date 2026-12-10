@@ -45,7 +45,7 @@ function initialState(town) {
 
 // ----------------------------------------------------------------------------- decisions
 function emptyDecision() {
-  return { target: 15, grow: [], build: [], lead: {}, acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, []])), digital: 0, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '' };
+  return { target: 15, grow: [], build: [], lead: {}, acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, []])), digital: 0, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '', ideaCsf: '', ideaOdds: null };
 }
 const mixOf = lead => (lead && SKU[lead] && SKU[lead].premium ? 'premium' : lead === 'range' || lead === 'nourish' ? 'balanced' : 'everyday');
 // Fill in what the engine derives: the chosen customers, mix groups and coins per activity.
