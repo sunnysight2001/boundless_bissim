@@ -88,7 +88,7 @@ function viewBrief(m) {
     block('🎯', 'What you are expected to achieve', [
       `Grow sales towards 2X: ${lakh(ME.startSales * 2)} a quarter by Q4.`,
       'Keep your promises: a bold target you deliver beats a safe one, and both beat a broken one.',
-      'Earn profit, not just volume: every Cocoa Coin costs ₹4,000, and unspent coins stay in profit.',
+      `Earn profit, not just volume: every Cocoa Coin costs ₹${META.coinRupees.toLocaleString('en-IN')}, and unspent coins stay in profit.`,
       'Build relationships: every customer remembers what you did, and what you did not do.',
     ]),
     block('🌱', 'What you will get better at', [
@@ -336,7 +336,7 @@ function stepProducts(b) {
 function stepActivities(b) {
   const B = budget(D.target), sp = spent(), F = focus();
   b.append(h('div', { class: 'card' }, h('h2', {}, '4. Plan your activities'),
-    h('p', { class: 'muted' }, `Decide who gets what. Each tick costs coins for that customer. Your ${bandOf(D.target).label.toLowerCase()} target earns ${B} Cocoa Coins. You do not have to spend them all: every unspent coin stays in your profit (₹4,000 each). Coins work best where the store’s shoppers respond to the activity.`),
+    h('p', { class: 'muted' }, `Decide who gets what. Each tick costs coins for that customer. Your ${bandOf(D.target).label.toLowerCase()} target earns ${B} Cocoa Coins. You do not have to spend them all: every unspent coin stays in your profit (₹${META.coinRupees.toLocaleString('en-IN')} each). Coins work best where the store’s shoppers respond to the activity.`),
     h('div', { class: 'row' }, h('div', { class: 'big', style: { color: sp > B ? 'var(--bad)' : 'var(--teal)' } }, `${sp}`), h('div', { class: 'muted' }, `/ ${B} coins used`), h('div', { class: 'grow' }), h('div', { class: 'meter', style: { width: '40%' } }, h('i', { style: { width: pct(Math.min(1, sp / B)), background: sp > B ? 'var(--bad)' : '' } }))),
     sp > B ? h('div', { class: 'pill bad' }, `Over budget by ${sp - B} coins: untick something.`) : null));
   if (!F.length) return b.append(h('p', { class: 'card' }, 'Choose customers first.'));

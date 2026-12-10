@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOUNDLESS – Composite report</title>
+<link rel="stylesheet" href="/app.css?v=7">
+<style>
+  .sec { margin-top: 16px; }
+  table.t td { vertical-align: top; }
+  .pcard { break-inside: avoid; }
+  .pcard h3 { margin: 0; }
+  .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .bl { display: flex; gap: 8px; margin: 4px 0; font-size: 14px; }
+  .sortable th { cursor: pointer; } .sortable th:hover { color: var(--ink); }
+  tr.miss td:nth-child(4) { color: var(--bad); }
+  @media print { .topbar { display: none; } .card { box-shadow: none; border: 1px solid var(--line); } body { background: #fff; } }
+</style>
+</head>
+<body>
+<div class="topbar noprint"><div class="wrap">
+  <div class="brand">BOUND<b>LESS</b></div><div class="small">Composite report (facilitator only)</div>
+  <div class="tabs grow" id="qtabs"></div>
+  <a class="btn ghost small" style="color:var(--cream);border-color:rgba(255,255,255,.3)" id="room" target="_blank">▶ Whole-room video</a>
+  <button class="gold small" onclick="window.print()">🖨 Print / PDF</button>
+</div></div>
+<div class="wrap" id="main"><p class="card">Loading…</p></div>
+<script src="/common.js?v=6"></script>
+<script>
+// Composite report for the facilitator: the whole room for one quarter, then a card per player with a link to their full report.
+const qs = new URLSearchParams(location.search);
+let Q = Number(qs.get('q') || 0), META, D, sortKey = 'score', sortDir = -1;
+const BANDS = ['Safe', 'Stretch', 'Bold', 'Very Bold'];
+const VERD = { good: 'good', ok: '', bad: 'bad' };
+const full = p => `/show.html?kind=quarter&q=${Q}&team=${p.id}`;
+const color = p => SERIES[p.idx % SERIES.length];
+
+async function load() {
+  META = META || await api('GET', '/api/meta');
+  const st = await api('GET', '/api/admin/state').catch(e => { if (e.status === 401) location.href = '/admin.html'; throw e; });
+  const done = [...new Set(st.teams.flatMap(t => Object.keys(t.reports).map(Number)))].sort();
+  if (!done.length) { $('#main').replaceChildren(h('p', { class: 'card' }, 'No quarter has been resolved yet.')); return; }
+  if (!done.includes(Q)) Q = done[done.length - 1];
+  $('#qtabs').replaceChildren(...done.map(q => h('button', { class: q === Q ? 'on' : '', onclick: () => { Q = q; history.replaceState(null, '', `?q=${q}`); load(); } }, `Quarter ${q}`)));
+  $('#room').href = `/show.html?kind=room&q=${Q}`;
+  D = await api('GET', `/api/admin/composite/${Q}`);
+  render();
+}
+
+function render() {
+  const P = D.players, m = $('#main'); m.replaceChildren();
+  const avg = f => P.reduce((s, p) => s + f(p), 0) / P.length;
+  const kept = P.filter(p => p.visual.score.met).length, big = P.filter(p => p.visual.thinkBig && p.visual.thinkBig.verdict.kind === 'big').length;
+  const xOf = p => p.visual.sales / p.startSales;
+  m.append(h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, 'Composite report'), h('h1', { style: { margin: 0 } }, `Quarter ${Q}: the whole room`), h('div', { class: 'muted' }, `${P.length} players · ${new Set(P.map(p => p.town)).size} towns`))));
+  m.append(h('div', { class: 'grid g6 sec' }, [
+    ['Average score', Math.round(avg(p => p.visual.score.total))], ['Average % of par', pct(avg(p => p.visual.score.pctPar))], ['Targets kept', `${kept} of ${P.length}`],
+    ['Thought big and delivered', `${big} of ${P.length}`], ['Average progress', `${avg(xOf).toFixed(2)}X`], ['Coins used', pct(avg(p => p.visual.coinsSpent / Math.max(1, p.visual.budget)))],
+  ].map(([l, v]) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, v)))));
+
+  // The leaderboard table: click a heading to sort.
+  const cols = [
+    ['name', 'Player', p => p.name], ['town', 'Town', p => p.town], ['target', 'Target', p => p.visual.score.targetGrowth], ['delivered', 'Delivered', p => p.visual.score.actualGrowth],
+    ['score', 'Score', p => p.visual.score.total], ['par', '% par', p => p.visual.score.pctPar], ['x', 'Progress', xOf], ['coins', 'Coins', p => p.visual.coinsSpent],
+    ['persona', 'Persona', p => p.visual.persona ? p.visual.persona.style.name : ''], ['big', 'Think big', p => p.visual.thinkBig ? p.visual.thinkBig.verdict.kind : ''], ['idea', 'Big idea', p => p.visual.bigIdea ? p.visual.bigIdea.verdict : 'None'],
+  ];
+  const sorted = P.slice().sort((a, b) => { const f = cols.find(c => c[0] === sortKey)[2]; const x = f(a), y = f(b); return (x > y ? 1 : x < y ? -1 : 0) * sortDir; });
+  m.append(h('div', { class: 'card sec', style: { overflowX: 'auto' } }, h('h2', {}, 'Every player at a glance'), h('p', { class: 'small muted' }, 'Click a column to sort. Open any player’s full report: the same report the player sees.'),
+    h('table', { class: 't sortable' }, h('tr', {}, cols.map(([k, t]) => h('th', { onclick: () => { sortDir = sortKey === k ? -sortDir : -1; sortKey = k; render(); } }, t + (sortKey === k ? (sortDir < 0 ? ' ▼' : ' ▲') : ''))), h('th', {}, '')),
+      sorted.map(p => { const v = p.visual, s = v.score; return h('tr', { class: s.met ? '' : 'miss' },
+        h('td', {}, h('i', { class: 'sw', style: { background: color(p) } }), h('b', {}, p.name), p.fallback ? h('div', { class: 'tiny muted' }, 'did not lock: fallback plan') : null), h('td', { class: 'small' }, p.town),
+        h('td', {}, `${spct(s.targetGrowth)} `, h('span', { class: 'tiny muted' }, s.band)), h('td', {}, h('span', { class: `pill ${s.met ? 'good' : 'bad'}` }, spct(s.actualGrowth))),
+        h('td', {}, h('b', {}, Math.round(s.total))), h('td', {}, pct(s.pctPar)), h('td', {}, `${xOf(p).toFixed(2)}X`), h('td', { class: 'small' }, `${v.coinsSpent}/${v.budget}`),
+        h('td', { class: 'small' }, v.persona ? v.persona.style.name : '—'), h('td', { class: 'small' }, v.thinkBig ? v.thinkBig.verdict.title : '—'),
+        h('td', {}, v.bigIdea ? h('span', { class: `pill ${v.bigIdea.verdict === 'Succeeded' ? 'good' : v.bigIdea.verdict === 'Did not work' ? 'bad' : ''}` }, v.bigIdea.verdict) : h('span', { class: 'tiny muted' }, 'none')),
+        h('td', {}, h('a', { class: 'btn ghost small', href: full(p), target: '_blank' }, 'Full report'))); }))));
+
+  // Charts: scores, and the road to 2X.
+  m.append(h('div', { class: 'grid two-col sec' },
+    h('div', { class: 'card' }, h('h3', {}, 'Quarter score'), hbars(P.slice().sort((a, b) => b.visual.score.total - a.visual.score.total).map(p => ({ label: p.name, value: p.visual.score.total, color: color(p), note: `${p.town}, ${pct(p.visual.score.pctPar)} of par` })), { max: 100, fmt: v => Math.round(v) })),
+    h('div', { class: 'card' }, h('h3', {}, 'Road to 2X'), roadTo2X(P.map(p => ({ id: p.id, idx: p.idx, team: p.name, x: xOf(p), sales: p.visual.sales, startSales: p.startSales, twoX: xOf(p) >= 2 }))))));
+
+  // Patterns across the room.
+  const bandCount = BANDS.map(b => ({ b, n: P.filter(p => p.visual.score.band === b).length, kept: P.filter(p => p.visual.score.band === b && p.visual.score.met).length })).filter(x => x.n);
+  const actAgg = {}; P.forEach(p => p.visual.insights.activities.forEach(a => { const x = actAgg[a.name] = actAgg[a.name] || { name: a.name, icon: a.icon, good: 0, ok: 0, bad: 0 }; x[a.verdict || 'ok']++; }));
+  const newsAgg = {}; P.forEach(p => p.visual.news.forEach(n => { const x = newsAgg[n.title] = newsAgg[n.title] || { title: n.title, ok: 0, n: 0 }; x.n++; if (n.ok) x.ok++; }));
+  const personas = {}; P.forEach(p => { if (p.visual.persona) personas[p.visual.persona.style.name] = (personas[p.visual.persona.style.name] || 0) + 1; });
+  const grows = {}; P.forEach(p => { if (p.visual.persona) grows[p.visual.persona.grow.dim] = (grows[p.visual.persona.grow.dim] || 0) + 1; });
+  m.append(h('div', { class: 'grid two-col sec' },
+    h('div', { class: 'card' }, h('h3', {}, '🎯 Ambition across the room'), h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Band'), h('th', {}, 'Players'), h('th', {}, 'Kept their promise')), bandCount.map(x => h('tr', {}, h('td', {}, x.b), h('td', {}, x.n), h('td', {}, `${x.kept} of ${x.n}`)))),
+      h('h3', { style: { marginTop: '14px' } }, '🧭 Personas'), h('div', { class: 'row', style: { gap: '6px' } }, Object.entries(personas).sort((a, b) => b[1] - a[1]).map(([k, n]) => h('span', { class: 'pill teal' }, `${k} × ${n}`))),
+      h('div', { class: 'small', style: { marginTop: '8px' } }, h('b', {}, 'Most common area to grow: '), Object.entries(grows).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} (${n})`).join(', '))),
+    h('div', { class: 'card' }, h('h3', {}, '⚙️ Activities: did they work?'), h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Activity'), h('th', {}, '✓ Worked'), h('th', {}, '• Mixed'), h('th', {}, '✗ Poor')), Object.values(actAgg).map(a => h('tr', {}, h('td', {}, `${a.icon} ${a.name}`), h('td', {}, a.good), h('td', {}, a.ok), h('td', {}, a.bad)))),
+      h('h3', { style: { marginTop: '14px' } }, '📰 The news'), h('table', { class: 't' }, h('tr', {}, h('th', {}, 'News'), h('th', {}, 'Handled well')), Object.values(newsAgg).sort((a, b) => a.ok / a.n - b.ok / b.n).map(x => h('tr', {}, h('td', { class: 'small' }, x.title), h('td', {}, h('span', { class: `pill ${x.ok / x.n >= 0.5 ? 'good' : 'bad'}` }, `${x.ok} of ${x.n}`))))))));
+  if (D.room) m.append(h('div', { class: 'card sec', style: { background: 'var(--teal-2)' } }, h('h3', {}, 'Patterns and debrief questions'),
+    h('div', { class: 'grid two-col' }, h('div', {}, h('b', {}, 'Patterns'), h('ul', { class: 'clean' }, (D.room.patterns || []).map(x => h('li', {}, x)))), h('div', {}, h('b', {}, 'Questions for the room'), h('ol', {}, (D.room.questions || []).map(x => h('li', {}, x)))))));
+
+  // One card per player.
+  m.append(h('h2', { class: 'sec' }, 'Player by player'));
+  m.append(h('div', { class: 'grid two-col' }, sorted.map(p => { const v = p.visual, I = v.insights;
+    return h('div', { class: 'card pcard' },
+      h('div', { class: 'row' }, h('i', { class: 'sw', style: { background: color(p) } }), h('div', { class: 'grow' }, h('h3', {}, p.name), h('div', { class: 'tiny muted' }, `${p.town} · score ${Math.round(v.score.total)} · ${pct(v.score.pctPar)} of par · ${(v.sales / p.startSales).toFixed(2)}X`)),
+        h('span', { class: `pill ${p.status === 'published' ? 'good' : 'gold'}` }, p.status), h('a', { class: 'btn gold small', href: full(p), target: '_blank' }, '▶ Full report')),
+      p.headline ? h('p', { style: { fontWeight: 700, margin: '8px 0 4px' } }, p.headline) : null,
+      h('p', { class: 'small' }, v.summary),
+      h('div', { class: 'mini' },
+        h('div', {}, h('div', { class: 'tiny muted' }, '✓ Went right'), I.right.slice(0, 2).map(x => h('div', { class: 'bl' }, h('span', {}, x.icon), h('span', {}, x.text)))),
+        h('div', {}, h('div', { class: 'tiny muted' }, '✗ To fix'), (I.fix.length ? I.fix.slice(0, 2) : [{ icon: '·', text: 'Nothing big to fix this quarter.' }]).map(x => h('div', { class: 'bl' }, h('span', {}, x.icon), h('span', {}, x.text))))),
+      v.persona ? h('div', { class: 'mini', style: { marginTop: '8px', alignItems: 'center' } },
+        h('div', {}, radar(META.dimensions, [...(v.persona.prev ? [{ name: 'Last', color: 'var(--ink-2)', dash: '4 4', values: v.persona.prev }] : []), { name: 'Now', color: color(p), fill: color(p), values: v.persona.now }], { size: 300 })),
+        h('div', { class: 'small' }, h('b', {}, v.persona.style.name), h('div', {}, v.persona.style.line), h('div', { style: { marginTop: '6px' } }, h('b', {}, 'Grow: '), v.persona.grow.dim),
+          v.thinkBig ? h('div', { style: { marginTop: '6px' } }, v.thinkBig.verdict.title) : null)) : null);
+  })));
+}
+load().catch(e => $('#main').replaceChildren(h('p', { class: 'card' }, e.message)));
+</script>
+</body>
+</html>

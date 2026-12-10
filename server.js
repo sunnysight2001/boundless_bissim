@@ -165,7 +165,7 @@ app.use('/audio', express.static(AUDIO_DIR, { maxAge: '7d' }));
 app.get('/api/meta', (req, res) => res.json({
   gameName: game().settings.gameName, engineVersion: C.ENGINE_VERSION, activities: C.ACTIVITIES, products: C.PRODUCTS, mixes: C.MIXES,
   skus: C.SKUS, customerActs: C.CUSTOMER_ACTS, digitalLevels: C.DIGITAL_LEVELS, hoSupport: C.HO_SUPPORT, hoMinJump: C.HO_MIN_JUMP, targetBands: C.TARGET_BANDS.map(b => ({ ...b, max: b.max === Infinity ? null : b.max })), targetMax: C.TARGET_MAX,
-  pulseMax: C.PULSE_MAX_MOVES, twoX: C.TWO_X, towns: C.TOWNS.map(t => ({ id: t.id, name: t.name, character: t.character, invites: t.invites, color: t.color })),
+  pulseMax: C.PULSE_MAX_MOVES, twoX: C.TWO_X, coinRupees: Math.round(C.COIN_VALUE * 100000), towns: C.TOWNS.map(t => ({ id: t.id, name: t.name, character: t.character, invites: t.invites, color: t.color })),
   rivals: C.RIVALS, ideaTypes: C.IDEA_TYPES, dimensions: E.DIMENSIONS,
 }));
 
@@ -525,6 +525,18 @@ app.post('/api/admin/room/:q', requireAdmin, wrap(async (req, res) => {
     if (typeof req.body.headline === 'string') r.headline = req.body.headline;
   }
   store.save(); res.json({ ok: true });
+}));
+// Composite report: every player's quarter side by side, with the patterns across the room.
+app.get('/api/admin/composite/:q', requireAdmin, wrap(async (req, res) => {
+  const g = game(), q = Number(req.params.q);
+  const all = g.teams.filter(t => !t.revoked);
+  const players = all.map((t, idx) => ({ t, idx })).filter(({ t }) => t.history.some(h => h.q === q)).map(({ t, idx }) => {
+    const v = R.quarterVisual(t, q, g), rep = tq(t, q).report || {};
+    return { id: t.id, idx, name: t.name, town: townOf(t).name, startSales: t.state.startSales, headline: rep.headline || '', status: rep.status || 'none', fallback: !!tq(t, q).fallback,
+      visual: { score: v.score, sales: v.sales, prevSales: v.prevSales, profit: v.profit, coinsSpent: v.coinsSpent, budget: v.budget, summary: v.summary, insights: { right: v.insights.right, fix: v.insights.fix, tips: v.insights.tips, activities: v.insights.activities, target: v.insights.target }, persona: v.persona, thinkBig: v.thinkBig, bigIdea: v.bigIdea, news: v.news, newSales: v.newSales } };
+  });
+  if (!players.length) throw new Error(`No player has finished quarter ${q} yet.`);
+  res.json({ q, room: g.room[q] || null, players });
 }));
 app.get('/api/admin/room/:q', requireAdmin, (req, res) => {
   const g = game(); const q = Number(req.params.q);

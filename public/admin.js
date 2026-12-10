@@ -48,7 +48,7 @@ function nextAction() {
       act('📣 Publish reports to teams', async () => { const r = await api('POST', '/api/admin/quarter/publish', {}); if (r.voiceErrors.length) toast('Published. Voice problems: ' + r.voiceErrors[0], true); else toast('Published'); })];
   }
   if (p === 'published') {
-    const items = [h('div', { class: 'row' }, h('a', { class: 'btn teal', href: `/show.html?kind=room&q=${q}`, target: '_blank' }, '▶ Play the whole-room report'), q < 4 ? act(`▶ Start Quarter ${q + 1}`, () => api('POST', '/api/admin/quarter/start', { minutes: Number($('#mins').value) || 0 })) : act('Go to Year & films', async () => { tab = 'year'; }, 'gold'), q < 4 ? minutes() : null)];
+    const items = [h('div', { class: 'row' }, h('a', { class: 'btn teal', href: `/show.html?kind=room&q=${q}`, target: '_blank' }, '▶ Play the whole-room report'), h('a', { class: 'btn gold', href: `/composite.html?q=${q}`, target: '_blank' }, '📋 Composite report'), q < 4 ? act(`▶ Start Quarter ${q + 1}`, () => api('POST', '/api/admin/quarter/start', { minutes: Number($('#mins').value) || 0 })) : act('Go to Year & films', async () => { tab = 'year'; }, 'gold'), q < 4 ? minutes() : null)];
     return items;
   }
   return [];
@@ -98,7 +98,9 @@ function viewReports(m) {
   if (!qsDone.length) return m.append(h('p', { class: 'card' }, 'Reports appear here after a quarter is resolved.'));
   repQ = repQ && qsDone.includes(repQ) ? repQ : qsDone[qsDone.length - 1];
   m.append(h('div', { class: 'row' }, h('h2', { class: 'grow' }, 'Quarter reports'), qsDone.map(q => h('button', { class: q === repQ ? '' : 'ghost', onclick: () => { repQ = q; render(); } }, `Q${q}`)),
-    h('a', { class: 'btn teal', href: `/show.html?kind=room&q=${repQ}`, target: '_blank' }, '▶ Whole-room report')));
+    h('a', { class: 'btn gold', href: `/composite.html?q=${repQ}`, target: '_blank' }, '📋 Composite report: all players'),
+    h('a', { class: 'btn teal', href: `/show.html?kind=room&q=${repQ}`, target: '_blank' }, '▶ Whole-room video')));
+  m.append(h('p', { class: 'small muted' }, 'Composite report: every player side by side, patterns across the room, printable. Each player card below has “Full report”: exactly what that player sees.'));
   const room = S.room[repQ];
   if (room) m.append(roomEditor(room));
   S.teams.forEach(t => { const r = t.reports[repQ]; if (r) m.append(reportEditor(t, r)); });
@@ -107,11 +109,11 @@ function reportEditor(t, r) {
   if (r.status === 'drafting') return h('div', { class: 'card', style: { marginTop: '14px' } }, h('b', {}, t.name), ' – Claude is writing…');
   const head = h('input', { value: r.headline || '' });
   const areas = (r.scenes || []).map((s, i) => h('textarea', { style: { minHeight: '70px' } }, s));
-  const names = ['1 · The quarter in one line', '2 · Scorecard', '3 · What worked', '4 · Opportunity taken or missed', '5 · Watch out next quarter'];
+  const names = ['1 · The quarter in one line', '2 · The target', '3 · The numbers', '4 · Customers and their voice', '5 · Activities', '6 · News and big idea', '7 · Coach’s corner'];
   const clips = (r.clips || []).filter(Boolean).length;
   return h('div', { class: 'card', style: { marginTop: '14px' }, onfocusin: () => { editing = true; } },
     h('div', { class: 'row' }, h('h3', { class: 'grow' }, t.name, ' ', h('span', { class: `pill ${r.status === 'published' ? 'good' : 'gold'}` }, r.status), ' ', h('span', { class: 'pill' }, r.source === 'claude' ? 'written by Claude' : 'template text'), ' ', h('span', { class: 'pill teal' }, clips ? `🔊 ${clips}/5 clips` : 'no voice yet')),
-      h('a', { class: 'btn ghost small', href: `/show.html?kind=quarter&q=${repQ}&team=${t.id}`, target: '_blank' }, '▶ Preview')),
+      h('a', { class: 'btn ghost small', href: `/show.html?kind=quarter&q=${repQ}&team=${t.id}`, target: '_blank' }, '▶ Full report')),
     r.aiError ? h('div', { class: 'pill bad' }, `Claude: ${r.aiError}`) : null, r.voiceError ? h('div', { class: 'pill bad' }, `Voice: ${r.voiceError}`) : null,
     h('label', {}, 'Headline'), head, areas.map((a, i) => [h('label', {}, names[i]), a]),
     h('div', { class: 'row', style: { marginTop: '10px' } },

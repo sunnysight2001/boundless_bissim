@@ -133,7 +133,7 @@ function applyPulse(state, raw, pulse) {
 function evalTest(test, ctx) {
   const { town, state, d, q, idea } = ctx;
   const cust = id => town.customers.find(c => c.id === id);
-  const coins = a => Number(d.coins[a] || 0) * (a === 'scheme' && d.ho === 'tradefund' ? 2 : 1);
+  const coins = a => Number(d.coins[a] || 0) / C.COIN_SCALE * (a === 'scheme' && d.ho === 'tradefund' ? 2 : 1);
   const k = Object.keys(test)[0]; const t = test[k];
   switch (k) {
     case 'any': return t.some(x => evalTest(x, ctx));
@@ -145,7 +145,7 @@ function evalTest(test, ctx) {
     case 'mixCount': return d.focus.filter(id => d.mix[id] === t.mix && (!t.tag || cust(id).tags.includes(t.tag))).length >= t.min;
     case 'nourish': return d.focus.some(id => hasLead(d.lead[id], 'nourish') && cust(id).fit.nourish >= t.minFit);
     case 'reduceCopied': { const c = state.copied.find(x => x.fromQ === q - 1); return !c || coins(c.activity) <= t.max; }
-    case 'avoid': return sum(t.activities.map(a => (d.acts[a] || []).filter(id => cust(id).tags.includes(t.tag)).length * COST[a])) <= t.max;
+    case 'avoid': return sum(t.activities.map(a => (d.acts[a] || []).filter(id => cust(id).tags.includes(t.tag)).length * COST[a] / C.COIN_SCALE)) <= t.max;
     default: return false;
   }
 }
@@ -364,8 +364,9 @@ function parDecision(town, state, q) {
   const target = Math.round((Math.pow(1 + C.NATURAL_TARGET, q) - 1) * 100) + Math.max(0, Math.round((state.lastSales / state.startSales - 1) * 100) - Math.round((Math.pow(1 + C.NATURAL_TARGET, q - 1) - 1) * 100));
   // a sensible manager notices when a rival copies an activity and rests it
   const copied = (state.copied.find(c => c.fromQ === q - 1) || {}).activity;
-  const acts = { sampling: copied === 'sampling' ? [] : focus, display: grow.slice(0, 2), scheme: [], event: [], visits: focus };
-  if (copied === 'sampling') acts.scheme = grow.slice(0, 2);
+  // about 100 coins: sampling and visits at the two biggest, a display at the biggest, basic digital
+  const acts = { sampling: copied === 'sampling' ? [] : focus.slice(0, 2), display: grow.slice(0, 1), scheme: [], event: [], visits: focus.slice(0, 2) };
+  if (copied === 'sampling') acts.scheme = grow.slice(0, 1);
   return { target, grow, build, lead: Object.fromEntries(focus.map(id => [id, 'range'])), acts, digital: 1, ho: '', idea: '' };
 }
 

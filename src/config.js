@@ -6,15 +6,18 @@ const QUARTERS = 4;
 
 // Activities. Most go to named customers (cost = coins per customer); Digital is town-wide, bought in levels.
 const ACTIVITIES = [
-  { id: 'sampling', name: 'Sampling', icon: '🍫', img: 'products/sampling.jpg', cost: 10, blurb: 'Let shoppers taste. Strong where people try new things.' },
-  { id: 'display', name: 'Shelf display', icon: '🗄️', img: 'products/shelf-display.jpg', cost: 8, blurb: 'Win the eye-level shelf. Strong in busy self-service stores.' },
-  { id: 'scheme', name: 'Retailer scheme', icon: '🤝', cost: 12, blurb: 'Extra margin or free goods for the retailer. Moves volume, costs profit.' },
-  { id: 'event', name: 'Local event', icon: '🎪', img: 'news/town-fair.jpg', cost: 15, blurb: 'Be where the crowd is: fairs, fests, sports days.' },
-  { id: 'visits', name: 'Extra visits', icon: '🚶', cost: 5, blurb: 'More calls: better relationships and faster problem solving.' },
-  { id: 'digital', name: 'Digital', icon: '📱', img: 'news/viral-trend.jpg', cost: 15, townWide: true, blurb: 'Social posts, WhatsApp groups, delivery apps. Reaches the whole town.' },
+  { id: 'sampling', name: 'Sampling', icon: '🍫', img: 'products/sampling.jpg', cost: 20, blurb: 'Let shoppers taste. Strong where people try new things.' },
+  { id: 'display', name: 'Shelf display', icon: '🗄️', img: 'products/shelf-display.jpg', cost: 15, blurb: 'Win the eye-level shelf. Strong in busy self-service stores.' },
+  { id: 'scheme', name: 'Retailer scheme', icon: '🤝', cost: 25, blurb: 'Extra margin or free goods for the retailer. Moves volume, costs profit.' },
+  { id: 'event', name: 'Local event', icon: '🎪', img: 'news/town-fair.jpg', cost: 30, blurb: 'Be where the crowd is: fairs, fests, sports days.' },
+  { id: 'visits', name: 'Extra visits', icon: '🚶', cost: 10, blurb: 'More calls: better relationships and faster problem solving.' },
+  { id: 'digital', name: 'Digital', icon: '📱', img: 'news/viral-trend.jpg', cost: 20, townWide: true, blurb: 'Social posts, WhatsApp groups, delivery apps. Reaches the whole town.' },
 ];
 const CUSTOMER_ACTS = ['sampling', 'display', 'scheme', 'event', 'visits'];
-const DIGITAL_LEVELS = [{ level: 0, name: 'None', coins: 0 }, { level: 1, name: 'Basic', coins: 15 }, { level: 2, name: 'Strong', coins: 30 }];
+const DIGITAL_LEVELS = [{ level: 0, name: 'None', coins: 0 }, { level: 1, name: 'Basic', coins: 20 }, { level: 2, name: 'Strong', coins: 40 }];
+// Activities cost about twice what they did in v3.0 and hit harder, so a budget is a handful of real choices, not a page of ticks.
+// News tests were written in the old coin units: they are compared after dividing by this scale.
+const COIN_SCALE = 2;
 const ACT_IDS = ACTIVITIES.map(a => a.id);
 
 const PRODUCTS = [
@@ -309,7 +312,7 @@ const IDEA_CAP = 0.10;
 
 const SCORE_WEIGHTS = { business: 60, target: 20, smart: 20 };
 // Engine tuning (kept in one place so calibration is easy to see).
-const TUNE = { pushScale: 3.0, lift: 0.2, win: 0.8, winStart: 0.6, winCap: 1.3, busRange: 1.0, cross: 0.2, digital: 0.02, campaign: 0.02 };
+const TUNE = { pushScale: 2.0, lift: 0.2, win: 0.8, winStart: 0.6, winCap: 1.3, busRange: 1.0, cross: 0.2, digital: 0.02, campaign: 0.02 };
 // Targets are cumulative: sales this quarter compared with the quarter before the game. +100% = 2X.
 const TARGET_MAX = 150;
 const TARGET_BANDS = [
@@ -331,7 +334,7 @@ const promisedJump = (target, lastSales, startSales) => startSales * (1 + Number
 const TWO_X = 2;
 const PULSE_MAX_MOVES = 2;
 const FIXED_COSTS = 5;     // ₹ lakh per quarter: your salary, travel, distributor costs
-const COIN_VALUE = 0.04;   // ₹ lakh per Cocoa Coin spent (₹4,000); unspent coins stay in profit
+const COIN_VALUE = 0.02;   // ₹ lakh per Cocoa Coin spent (₹2,000); unspent coins stay in profit
 const NATURAL_GROWTH = 0.02;
 const NATURAL_TARGET = 0.05; // the town's 'natural' quarter growth
 
@@ -345,5 +348,5 @@ function townNews(townId, q) {
 module.exports = {
   ENGINE_VERSION, QUARTERS, ACTIVITIES, ACT_IDS, PRODUCTS, MIXES, STORE_TYPES, EXISTING_SLOTS, PROSPECT_SLOTS, TOWNS, RIVALS,
   SHARED_NEWS, FLASH_NEWS, TOWN_NEWS, IDEA_TYPES, IDEA_CAP, SCORE_WEIGHTS, TUNE, TARGET_MAX, TARGET_BANDS, targetBand, budgetFor, promisedJump, TWO_X, PULSE_MAX_MOVES,
-  FIXED_COSTS, COIN_VALUE, NATURAL_GROWTH, NATURAL_TARGET, townNews, CUSTOMER_ACTS, DIGITAL_LEVELS, ...require('./intel'),
+  FIXED_COSTS, COIN_VALUE, COIN_SCALE, NATURAL_GROWTH, NATURAL_TARGET, townNews, CUSTOMER_ACTS, DIGITAL_LEVELS, ...require('./intel'),
 };

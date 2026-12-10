@@ -129,6 +129,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         const both = client(); await both('POST', '/api/login', { passkey: players[0].t.passkey, name: players[0].t.name }); await both('POST', '/api/admin/login', { password: 'test-admin' });
         const r1 = await both('GET', `/api/report/${q}`); assert(r1.status === 200 && r1.data.visual.team === players[0].t.name, 'report works with both logins: ' + r1.data.error);
       }
+      const comp = (await admin('GET', `/api/admin/composite/${q}`)).data;
+      assert(comp.players.length === 4 && comp.players.every(p => p.visual.score && p.visual.persona && p.visual.summary), 'composite report for the facilitator');
+      assert((await players[0].a('GET', `/api/admin/composite/${q}`)).status === 401, 'players cannot open the composite report');
       const room = (await admin('GET', `/api/admin/room/${q}`)).data;
       assert(room.teams.length === 4 && room.text.patterns.length === 3, 'room report');
       const lines = st.teams.map(t => `${t.name}: ${t.history.find(h => h.q === q).score.total} (${Math.round(t.history.find(h => h.q === q).score.pctPar * 100)}% par)`);

@@ -40,19 +40,20 @@ function smartPlan(town, st, q, opts = {}) {
   const slotValue = (id, a) => blocked(id, a) ? 0 : cust(id).aff[a] * W[a] * (1 - 0.6 * S(id).fatigue[a]) * (copied && copied.activity === a ? 0.7 : 1) * (a === 'visits' && S(id).rel < 50 ? 1.6 : 1) / E.COST[a];
   const build_ = budget => {
     const acts = Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, []]));
-    let digital = mins.digital ? 1 : (opts.digital ?? 1), spent = digital * 15;
+    const DC = l => C.DIGITAL_LEVELS[l].coins;
+    let digital = mins.digital ? 1 : (opts.digital ?? 1), spent = DC(digital);
     for (const [a, v] of Object.entries(mins)) {
       if (a === 'digital') continue;
-      const need = Math.ceil(v / E.COST[a]);
+      const need = Math.ceil(v * C.COIN_SCALE / E.COST[a]);
       focus.filter(id => !blocked(id, a)).sort((x, y) => cust(y).aff[a] - cust(x).aff[a]).slice(0, need).forEach(id => { if (spent + E.COST[a] <= budget) { acts[a].push(id); spent += E.COST[a]; } });
     }
-    const slots = focus.flatMap(id => C.CUSTOMER_ACTS.map(a => ({ id, a, v: slotValue(id, a) }))).filter(x => x.v > 0.06).sort((x, y) => y.v - x.v);
+    const slots = focus.flatMap(id => C.CUSTOMER_ACTS.map(a => ({ id, a, v: slotValue(id, a) }))).filter(x => x.v > 0.06 / C.COIN_SCALE).sort((x, y) => y.v - x.v);
     const per = Object.fromEntries(focus.map(id => [id, C.CUSTOMER_ACTS.filter(a => acts[a].includes(id)).length]));
     for (const x of slots) {
       if (acts[x.a].includes(x.id) || per[x.id] >= 3 || spent + E.COST[x.a] > budget) continue;
       acts[x.a].push(x.id); per[x.id]++; spent += E.COST[x.a];
     }
-    if (budget - spent >= 15 && digital < 2) { digital++; spent += 15; }
+    if (digital < 2 && budget - spent >= DC(digital + 1) - DC(digital)) { spent += DC(digital + 1) - DC(digital); digital++; }
     return { acts, digital };
   };
   const ho = t => {
@@ -75,7 +76,7 @@ function randomPlan(town, st, q, rnd) {
   const target = Math.min(150, Math.max(0, Math.round((st.lastSales / st.startSales - 1) * 100 + rnd() * 30)));
   const budget = E.budgetOf(st, target);
   const acts = Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, []]));
-  let spent = 0; const digital = Math.floor(rnd() * 3); spent += digital * 15;
+  let spent = 0; const digital = Math.floor(rnd() * 3); spent += C.DIGITAL_LEVELS[digital].coins;
   for (let k = 0; k < 12; k++) { const a = C.CUSTOMER_ACTS[Math.floor(rnd() * 5)], id = focus[Math.floor(rnd() * focus.length)]; if (!acts[a].includes(id) && spent + E.COST[a] <= budget) { acts[a].push(id); spent += E.COST[a]; } }
   return { target, grow, build, lead: Object.fromEntries(focus.map(id => [id, skus[Math.floor(rnd() * skus.length)]])), acts, digital, ho: '', idea: '' };
 }
