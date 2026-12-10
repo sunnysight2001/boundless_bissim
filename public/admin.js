@@ -75,7 +75,8 @@ function viewGame(m) {
 function challengeCell(t) {
   const c = t.challenge;
   if (c) return h('div', { class: 'tiny', style: { marginTop: '4px', maxWidth: '200px' } }, `📣 asked +${c.ask}%: `,
-    h('b', {}, { open: 'waiting', accepted: 'accepted ✓', declined: 'pushed back' }[c.status]), c.reason ? h('div', { class: 'muted' }, `“${c.reason}”`) : null);
+    h('b', {}, { open: 'waiting', accepted: 'accepted ✓', declined: 'pushed back' }[c.status]), c.reason ? h('div', { class: 'muted' }, `“${c.reason}”`) : null,
+    c.visit ? h('div', { class: 'muted' }, `🤝 ${c.visitName} · ${(META.rmPerks.find(p => p.id === c.perk) || {}).icon || ''} ${(META.rmPerks.find(p => p.id === c.perk) || {}).name || ''}`) : null);
   if (S.phase !== 'decide' || !t.locked || t.locked.decision.target >= META.targetMax) return null;
   const inp = h('input', { type: 'number', min: t.locked.decision.target + 1, max: META.targetMax, value: Math.min(META.targetMax, t.locked.decision.target + 10), style: { width: '64px', padding: '4px' }, onfocus: () => { editing = true; } });
   return h('div', { class: 'row', style: { marginTop: '4px', gap: '4px' } }, inp, h('button', { class: 'ghost small', onclick: async () => { try { await api('POST', `/api/admin/challenge/${t.id}`, { ask: Number(inp.value) }); editing = false; toast(`${t.name} challenged to +${inp.value}%`); await load(); } catch (e) { toast(e.message, true); } } }, '📣 Challenge'));

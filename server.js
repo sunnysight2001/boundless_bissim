@@ -77,6 +77,21 @@ const towns = {};
 const townOf = team => (towns[team.townId] = towns[team.townId] || E.buildTown(team.townId));
 function tq(team, q) { team.quarters[q] = team.quarters[q] || { proposals: [], locked: null, idea: null, pulse: null, report: null }; return team.quarters[q]; }
 const r1 = x => Math.round(x * 10) / 10;
+// What the RM's challenge gives this player this quarter (set by the server, never trusted from the browser).
+function rmOf(cur, d) {
+  const ch = cur && cur.challenge;
+  if (!ch || ch.status !== 'accepted' || !ch.visit) return undefined;
+  return { visit: ch.visit, perk: ch.perk, bonus: ch.perk === 'free' && d && d.rmBonus ? d.rmBonus : null };
+}
+// Market intel: the RM names a customer whose shoppers want something we have not offered yet.
+function pickIntel(team) {
+  const town = townOf(team), st = team.state;
+  const c = town.customers.filter(x => x.intel.hidden && st.customers[x.id].status !== 'prospect' && (st.customers[x.id].cross || 0) < 0.3)
+    .sort((a, b) => b.potential - a.potential)[0];
+  if (!c) return null;
+  const sku = C.SKUS.find(k => k.id === c.intel.hidden.sku);
+  return { id: c.id, name: c.name, sku: sku.id, skuName: sku.name, text: `${c.name}: shoppers keep asking for ${sku.name}. Lead with it there.${sku.launchQuarter ? ` (Available from Q${sku.launchQuarter}.)` : ''}` };
+}
 // What a player may see about each customer: the profile, visit notes and relationship, never the hidden fit numbers.
 function customerView(team, c) {
   const s = team.state.customers[c.id];
@@ -154,6 +169,7 @@ function cleanDecision(d) {
     acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, ids((d.acts || {})[a])])),
     digital: Math.max(0, Math.min(2, Math.round(Number(d.digital) || 0))), ho: C.HO_SUPPORT.some(h => h.id === d.ho) ? d.ho : '',
     idea: txt(d.idea, 1500), ideaWhy: txt(d.ideaWhy, 400), ideaHow: txt(d.ideaHow, 400), ideaGoal: txt(d.ideaGoal, 400), ideaCsf: txt(d.ideaCsf, 400),
+    rmBonus: d.rmBonus && d.rmBonus.act ? { act: String(d.rmBonus.act), id: String(d.rmBonus.id || '') } : null,
     ideaOdds: d.ideaOdds == null || d.ideaOdds === '' ? null : Math.max(0, Math.min(100, Math.round(Number(d.ideaOdds) || 0))),
   };
 }
@@ -165,7 +181,7 @@ app.use('/audio', express.static(AUDIO_DIR, { maxAge: '7d' }));
 app.get('/api/meta', (req, res) => res.json({
   gameName: game().settings.gameName, engineVersion: C.ENGINE_VERSION, activities: C.ACTIVITIES, products: C.PRODUCTS, mixes: C.MIXES,
   skus: C.SKUS, customerActs: C.CUSTOMER_ACTS, digitalLevels: C.DIGITAL_LEVELS, hoSupport: C.HO_SUPPORT, hoMinJump: C.HO_MIN_JUMP, targetBands: C.TARGET_BANDS.map(b => ({ ...b, max: b.max === Infinity ? null : b.max })), targetMax: C.TARGET_MAX,
-  pulseMax: C.PULSE_MAX_MOVES, twoX: C.TWO_X, coinRupees: Math.round(C.COIN_VALUE * 100000), towns: C.TOWNS.map(t => ({ id: t.id, name: t.name, character: t.character, invites: t.invites, color: t.color })),
+  pulseMax: C.PULSE_MAX_MOVES, twoX: C.TWO_X, coinRupees: Math.round(C.COIN_VALUE * 100000), rmPerks: C.RM_PERKS, towns: C.TOWNS.map(t => ({ id: t.id, name: t.name, character: t.character, invites: t.invites, color: t.color })),
   rivals: C.RIVALS, ideaTypes: C.IDEA_TYPES, dimensions: E.DIMENSIONS,
 }));
 
@@ -201,10 +217,10 @@ app.post(['/api/draft', '/api/proposal'], requireTeam, wrap(async (req, res) => 
 app.post('/api/lock', requireTeam, wrap(async (req, res) => {
   const g = game(); const q = g.quarter; const team = req.team;
   if (g.phase !== 'decide') throw new Error('Decisions are closed right now.');
-  const d = cleanDecision(req.body.decision || {});
+  const cur = tq(team, q);
+  const d = cleanDecision(req.body.decision || {}); d.rm = rmOf(cur, d);
   const errs = E.validate(townOf(team), team.state, d, q);
   if (errs.length) return res.status(400).json({ error: errs.join(' ') });
-  const cur = tq(team, q);
   cur.locked = { by: req.member, at: new Date().toISOString(), decision: d };
   cur.idea = { type: 'none', fit: 0, pending: true };
   store.audit(`${team.name}/${req.member}`, 'lock', `Q${q}`);
@@ -227,7 +243,12 @@ app.post('/api/challenge', requireTeam, wrap(async (req, res) => {
   const ch = cur.challenge; if (!ch || ch.status !== 'open') throw new Error('There is no open challenge.');
   ch.by = req.member; ch.answeredAt = new Date().toISOString();
   if (req.body.accept) {
-    ch.status = 'accepted';
+    const visit = String(req.body.visit || ''), perk = String(req.body.perk || '');
+    if (!req.team.state.customers[visit]) throw new Error('Choose the customer your RM will visit with you.');
+    if (!C.RM_PERKS.some(p => p.id === perk)) throw new Error('Choose one perk.');
+    if (perk === 'pulse' && g.quarter < 2) throw new Error('There is no mid-quarter pulse in Quarter 1. Choose another perk.');
+    ch.status = 'accepted'; ch.visit = visit; ch.visitName = townOf(req.team).customers.find(c => c.id === visit).name; ch.perk = perk;
+    if (perk === 'intel') ch.intel = pickIntel(req.team);
     const base = cur.locked ? cur.locked.decision : (cur.proposals.slice(-1)[0] || {}).decision;
     if (base) { cur.proposals = cur.proposals.filter(p => p.by !== req.member); cur.proposals.push({ by: req.member, at: ch.answeredAt, decision: { ...base, target: ch.ask } }); }
     cur.locked = null; cur.idea = null;
@@ -245,7 +266,7 @@ app.post('/api/pulse', requireTeam, wrap(async (req, res) => {
   if (!cur.locked) throw new Error('Your team has no locked decision this quarter.');
   const b = req.body || {};
   const pulse = b.none ? null : {
-    moves: (Array.isArray(b.moves) ? b.moves : []).slice(0, C.PULSE_MAX_MOVES).map(m => ({ act: String(m.act || ''), from: String(m.from || ''), to: String(m.to || '') })).filter(m => m.act && m.from && m.to),
+    moves: (Array.isArray(b.moves) ? b.moves : []).slice(0, C.PULSE_MAX_MOVES + 1).map(m => ({ act: String(m.act || ''), from: String(m.from || ''), to: String(m.to || '') })).filter(m => m.act && m.from && m.to),
     swapOut: b.swapOut || null, swapIn: b.swapIn || null, swapLead: b.swapLead || null,
   };
   if (pulse) { const after = E.applyPulse(team.state, cur.locked.decision, pulse); const errs = E.validate(townOf(team), team.state, after, q); if (errs.length) throw new Error(errs.join(' ')); }
@@ -465,7 +486,7 @@ app.post('/api/admin/quarter/resolve', requireAdmin, wrap(async (req, res) => {
     if (cur.idea && cur.idea.pending) await judgeIdea(t, q).catch(() => {});
     if (!cur.startState) cur.startState = JSON.parse(JSON.stringify(t.state));
     const start = cur.startState;
-    const decision = { ...cur.locked.decision, pulse: cur.pulse && cur.pulse.change ? cur.pulse.change : undefined };
+    const decision = { ...cur.locked.decision, rm: rmOf(cur, cur.locked.decision), pulse: cur.pulse && cur.pulse.change ? cur.pulse.change : undefined };
     const idea = cur.idea && !cur.idea.pending ? cur.idea : { type: 'none', fit: 0 };
     const { result, state, finalDecision } = E.resolveQuarter(townOf(t), start, decision, q, { idea });
     const score = E.score(t.townId, result, finalDecision, start.lastSales, start.startSales);
@@ -533,7 +554,7 @@ app.get('/api/admin/composite/:q', requireAdmin, wrap(async (req, res) => {
   const players = all.map((t, idx) => ({ t, idx })).filter(({ t }) => t.history.some(h => h.q === q)).map(({ t, idx }) => {
     const v = R.quarterVisual(t, q, g), rep = tq(t, q).report || {};
     return { id: t.id, idx, name: t.name, town: townOf(t).name, startSales: t.state.startSales, headline: rep.headline || '', status: rep.status || 'none', fallback: !!tq(t, q).fallback,
-      visual: { score: v.score, sales: v.sales, prevSales: v.prevSales, profit: v.profit, coinsSpent: v.coinsSpent, budget: v.budget, summary: v.summary, insights: { right: v.insights.right, fix: v.insights.fix, tips: v.insights.tips, activities: v.insights.activities, target: v.insights.target }, persona: v.persona, thinkBig: v.thinkBig, bigIdea: v.bigIdea, news: v.news, newSales: v.newSales } };
+      visual: { rm: v.rm, score: v.score, sales: v.sales, prevSales: v.prevSales, profit: v.profit, coinsSpent: v.coinsSpent, budget: v.budget, summary: v.summary, insights: { right: v.insights.right, fix: v.insights.fix, tips: v.insights.tips, activities: v.insights.activities, target: v.insights.target }, persona: v.persona, thinkBig: v.thinkBig, bigIdea: v.bigIdea, news: v.news, newSales: v.newSales } };
   });
   if (!players.length) throw new Error(`No player has finished quarter ${q} yet.`);
   res.json({ q, room: g.room[q] || null, players });

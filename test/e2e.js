@@ -77,12 +77,19 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
           const seen = (await p.a('GET', '/api/me')).data.challenge;
           assert(seen && seen.status === 'open' && seen.ask === ask, 'player sees the challenge');
           if (i === 0) {
-            const acc = await p.a('POST', '/api/challenge', { accept: true });
+            assert((await p.a('POST', '/api/challenge', { accept: true })).status === 400, 'accepting needs a joint-visit customer and a perk');
+            const visit = Object.keys(state.customers).find(id => ![...plan.grow, ...plan.build].includes(id));
+            const acc = await p.a('POST', '/api/challenge', { accept: true, visit, perk: 'free' });
             assert(acc.data.ok && !(await p.a('GET', '/api/me')).data.locked, 'accepting unlocks the plan');
+            assert((await p.a('GET', '/api/me')).data.challenge.visit === visit, 'the RM visit is saved');
             const b1 = (await p.a('GET', `/api/budget?target=${plan.target}`)).data.budget, b2 = (await p.a('GET', `/api/budget?target=${ask}`)).data.budget;
             assert(b2 > b1, 'bigger target, bigger budget');
             const big = smartPlan(town, state, q, { target: ask, ho: false }); big.idea = plan.idea;
-            assert((await p.a('POST', '/api/lock', { decision: big })).data.ok, 're-lock with the bigger budget');
+            const focus = [...big.grow, ...big.build], act = C.CUSTOMER_ACTS.find(x => focus.some(id => !big.acts[x].includes(id)));
+            big.rmBonus = { act, id: focus.find(id => !big.acts[act].includes(id)) };
+            const rl = await p.a('POST', '/api/lock', { decision: big });
+            assert(rl.data.ok, `re-lock with the bigger budget and the RM's free activity: ${rl.data.error}`);
+            assert((await p.a('GET', '/api/me')).data.locked.decision.rmBonus.act === act, 'the free activity is kept');
           } else {
             assert((await p.a('POST', '/api/challenge', { accept: false, reason: 'no' })).status === 400, 'push back needs a reason');
             assert((await p.a('POST', '/api/challenge', { accept: false, reason: 'Our two prospects need one more quarter before they sign.' })).data.ok, 'push back with a reason');
@@ -94,7 +101,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         assert((await admin('POST', '/api/admin/quarter/pulse', {})).data.ok, 'open pulse');
         const me = (await players[0].a('GET', '/api/me')).data;
         assert(me.phase === 'pulse' && me.flash && me.preview && typeof me.preview.monthSales === 'number', 'pulse preview + flash');
-        const d = me.locked.decision, focus = [...d.grow, ...d.build];
+        const d = JSON.parse(JSON.stringify(me.locked.decision)), focus = [...d.grow, ...d.build];
+        if (d.rmBonus) d.acts[d.rmBonus.act].push(d.rmBonus.id); // the RM's free activity counts as one the customer has
         const a = C.CUSTOMER_ACTS.find(x => d.acts[x].length && focus.some(id => !d.acts[x].includes(id)));
         const bogus = await players[0].a('POST', '/api/pulse', { moves: [{ act: a, from: 'nobody', to: focus[0] }] });
         assert(bogus.status === 400, 'pulse moves must be real');
@@ -124,6 +132,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       assert(v.thinkBig && v.thinkBig.ladder.length === q && v.thinkBig.verdict.title, 'think-big review');
       if (q === 2) assert(v.survey && v.survey.rivals.length === 3, 'Q2 market survey');
       if (q === 3) assert(v.lookBack && typeof v.lookBack.story === 'string', 'Q3 look-back');
+      if (q === 3) assert(v.rm && v.rm.status === 'accepted' && v.rm.visit && v.rm.perk && v.rm.perk.id === 'free' && v.rm.perk.worked, 'RM challenge panel: joint visit and free activity');
+      if (q === 3) { const v2 = (await players[2].a('GET', `/api/report/${q}`)).data.visual; assert(v2.rm && v2.rm.status === 'declined' && v2.rm.reason, 'RM challenge panel: push back'); }
       assert((await players[0].a('GET', `/api/report/${q}/${st.teams[1].id}`)).status === 400, 'cannot see another team');
       if (q === 1) { // facilitator and player logged in in the same browser: a plain report link shows that player's report
         const both = client(); await both('POST', '/api/login', { passkey: players[0].t.passkey, name: players[0].t.name }); await both('POST', '/api/admin/login', { password: 'test-admin' });

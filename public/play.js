@@ -38,6 +38,10 @@ const saveDraft = () => {
 };
 const decision = () => { const { _q, ...d } = D; return d; };
 const focus = () => [...D.grow, ...D.build];
+// What the Regional Manager gave this player after an accepted challenge.
+const RM = () => (ME.challenge && ME.challenge.status === 'accepted' && ME.challenge.visit ? ME.challenge : null);
+const perkOf = id => META.rmPerks.find(p => p.id === id);
+const hoOk = () => (RM() && RM().perk === 'hofast') || (ME.credible && jumpFor(D.target) >= META.hoMinJump);
 const spent = () => META.customerActs.reduce((s, a) => s + D.acts[a].length * ACT(a).cost, 0) + META.digitalLevels[D.digital].coins;
 
 function updateLight() {
@@ -212,7 +216,7 @@ function viewQuarter(m) {
   if (ME.copiedActivity) m.append(h('p', { class: 'pill bad', style: { marginTop: '10px' } }, `QuickBite is now copying your ${ACT(ME.copiedActivity).name}.`));
   m.append(h('div', { style: { height: '14px' } }));
   if (phase === 'decide' && ME.challenge && ME.challenge.status === 'open') challengeCard(m);
-  if (phase === 'decide' && !ME.locked && ME.challenge && ME.challenge.status === 'accepted') m.append(h('div', { class: 'card challenge', style: { marginBottom: '14px' } }, h('b', {}, `📣 You accepted +${ME.challenge.ask}%. `), `Your budget is now ${budget(ME.challenge.ask)} coins: use them on the Activities step, then lock again.`));
+  if (phase !== 'published' && RM()) m.append(rmBanner());
   if (phase === 'decide' && !ME.locked) return wizard(m);
   if (phase === 'decide' && ME.locked) return lockedView(m);
   if (phase === 'pulse') return pulseView(m);
@@ -231,10 +235,52 @@ function challengeCard(m) {
     h('div', { class: 'row' }, h('div', { style: { fontSize: '40px' } }, '📣'), h('div', { class: 'grow' }, h('h2', { style: { margin: 0 } }, 'Your Regional Manager is on the line'),
       h('p', { style: { margin: '4px 0 0' } }, c.note || `“+${now}%? I think you can do more. Can you commit to +${c.ask}%?”`))),
     h('div', { class: 'grid g2', style: { marginTop: '12px' } },
-      h('div', { class: 'coachbox good' }, h('b', {}, `Accept +${c.ask}% (${bandOf(c.ask).label})`), h('p', { class: 'small' }, `Your budget grows from ${budget(now)} to ${budget(c.ask)} Cocoa Coins. Your plan unlocks so you can use them, then you lock again. Miss the bigger target and you lose target points.`),
-        h('button', { class: 'gold', onclick: async () => { try { const r = await api('POST', '/api/challenge', { accept: true }); D = { ...blankDraft(), ...(ME.locked ? ME.locked.decision : D), target: r.ask, _q: ME.quarter }; saveDraft(); step = 3; toast(`Target is now +${r.ask}%. Use your ${budget(r.ask)} coins.`); await load(); } catch (e) { toast(e.message, true); } } }, `Accept +${c.ask}%`)),
+      acceptBox(c, now),
       h('div', { class: 'coachbox' }, h('b', {}, 'Push back'), h('p', { class: 'small' }, 'Keep your plan. A good manager can say no, with a reason.'), why,
         h('button', { class: 'ghost', style: { marginTop: '8px' }, onclick: async () => { try { await api('POST', '/api/challenge', { accept: false, reason: why.value }); toast('Your manager has your answer.'); await load(); } catch (e) { toast(e.message, true); } } }, 'Send my reason')))));
+}
+
+// Saying yes: the RM visits one customer with you, and you pick one perk.
+let ACC = { visit: '', perk: '' };
+function acceptBox(c, now) {
+  const box = h('div', { class: 'coachbox good' });
+  const draw = () => box.replaceChildren(
+    h('b', {}, `Accept +${c.ask}% (${bandOf(c.ask).label})`),
+    h('p', { class: 'small' }, `Say yes and your RM backs you: a joint visit plus one perk. ${budget(c.ask) > budget(now) ? `Your budget also grows from ${budget(now)} to ${budget(c.ask)} coins. ` : ''}Miss the bigger target and you lose target points.`),
+    h('div', { class: 'small', style: { fontWeight: 700, marginTop: '6px' } }, '1. 🤝 Which customer should your RM visit with you?'),
+    h('select', { onchange: e => { ACC.visit = e.target.value; } }, [['', '— choose a customer —'], ...ME.town.customers.map(x => [x.id, `${x.name}${x.status === 'prospect' ? ' (prospect: the RM opens the door)' : ` (relationship ${x.rel})`}`])].map(([v, t]) => h('option', { value: v, selected: v === ACC.visit ? '' : null }, t))),
+    h('div', { class: 'small', style: { fontWeight: 700, margin: '10px 0 4px' } }, '2. Pick one perk'),
+    h('div', { class: 'grid', style: { gap: '6px' } }, META.rmPerks.filter(p => p.id !== 'pulse' || ME.quarter >= 2).map(p => h('div', { class: `ho ${ACC.perk === p.id ? 'on' : ''}`, onclick: () => { ACC.perk = p.id; draw(); } }, h('b', {}, `${p.icon} ${p.name}`), h('div', { class: 'small' }, p.what)))),
+    h('button', { class: 'gold', style: { marginTop: '10px' }, onclick: async () => {
+      if (!ACC.visit) return toast('Choose the customer your RM will visit.', true);
+      if (!ACC.perk) return toast('Pick one perk.', true);
+      try { const r = await api('POST', '/api/challenge', { accept: true, visit: ACC.visit, perk: ACC.perk }); D = { ...blankDraft(), ...(ME.locked ? ME.locked.decision : D), target: r.ask, _q: ME.quarter }; saveDraft(); step = 3; ACC = { visit: '', perk: '' }; toast(`Target is now +${r.ask}%. Your RM is on board.`); await load(); } catch (e) { toast(e.message, true); }
+    } }, `Accept +${c.ask}%`));
+  draw(); return box;
+}
+// After accepting: what the RM is doing for you this quarter.
+function rmBanner() {
+  const c = RM(), p = perkOf(c.perk);
+  const free = c.perk === 'free' ? (ME.locked ? ME.locked.decision.rmBonus : D.rmBonus) : null;
+  return h('div', { class: 'card challenge', style: { marginBottom: '14px' } },
+    h('div', { class: 'row' }, h('div', { style: { fontSize: '30px' } }, '📣'), h('div', { class: 'grow' },
+      h('b', {}, `You accepted +${c.ask}%. Your Regional Manager is backing you.`),
+      h('div', { class: 'small' }, `🤝 Joint visit: ${c.visitName}. ${p.icon} Perk: ${p.name}. ${p.what}`),
+      c.perk === 'intel' ? h('div', { class: 'rm', style: { marginTop: '6px' } }, c.intel ? `🔎 Your RM says: ${c.intel.text}` : '🔎 Your RM says: you have already found what every customer is quietly asking for. Well done.') : null,
+      c.perk === 'free' && !ME.locked ? h('div', { class: 'small', style: { marginTop: '4px' } }, free && free.act ? `🎁 Free: ${ACT(free.act).name} at ${cust(free.id)?.name}.` : '🎁 Choose your free activity on step 4 (Activities).') : null,
+      c.perk === 'free' && ME.locked && free ? h('div', { class: 'small', style: { marginTop: '4px' } }, `🎁 Free: ${ACT(free.act).name} at ${cust(free.id)?.name}.`) : null,
+      !ME.locked && ME.phase === 'decide' ? h('div', { class: 'small', style: { marginTop: '4px' } }, 'Adjust your plan, then lock again.') : null)));
+}
+// The RM's free activity: one more tick for a chosen customer, at no cost.
+function freeActCard(F) {
+  const ok = id => D.rmBonus && D.rmBonus.id === id;
+  if (D.rmBonus && (!F.includes(D.rmBonus.id) || D.acts[D.rmBonus.act].includes(D.rmBonus.id))) { D.rmBonus = null; saveDraft(); }
+  const opts = [];
+  for (const a of META.customerActs) for (const id of F) if (!D.acts[a].includes(id)) opts.push([`${a}|${id}`, `${ACT(a).icon} ${ACT(a).name} at ${cust(id).name}`]);
+  const val = D.rmBonus ? `${D.rmBonus.act}|${D.rmBonus.id}` : '';
+  return h('div', { class: 'card challenge', style: { marginTop: '14px' } }, h('h3', {}, '🎁 Your RM’s free activity'),
+    h('p', { class: 'small muted' }, 'One extra activity for a chosen customer, at no coin cost. Pick one the customer does not already have.'),
+    h('select', { onchange: e => { const [act, id] = e.target.value.split('|'); D.rmBonus = act ? { act, id } : null; saveDraft(); render(); } }, [['', '— choose the free activity —'], ...opts].map(([v, t]) => h('option', { value: v, selected: v === val ? '' : null }, t))));
 }
 
 function lockedView(m) {
@@ -352,13 +398,14 @@ function stepActivities(b) {
     h('div', { class: 'card' }, h('h3', {}, '📱 Digital (whole town)'), h('p', { class: 'small muted' }, 'Social posts, WhatsApp groups and delivery apps reach every store’s shoppers, strongest where shoppers are young and online.'),
       h('div', { class: 'mixbtns' }, META.digitalLevels.map(l => h('button', { class: D.digital === l.level ? 'on' : '', onclick: () => { D.digital = l.level; saveDraft(); render(); } }, `${l.name}${l.coins ? ` · ${l.coins} coins` : ''}`)))),
     hoCard()));
+  if (RM() && RM().perk === 'free') b.append(freeActCard(F));
 }
 function hoCard() {
-  const ok = ME.credible && jumpFor(D.target) >= META.hoMinJump;
+  const ok = hoOk(), fast = RM() && RM().perk === 'hofast';
   return h('div', { class: 'card' }, h('h3', {}, '🏢 Head Office support (optional, one per quarter)'),
-    h('p', { class: 'small muted' }, ok ? 'HO pays for it, but charges the cost to your profit. Ask only when it fits your plan.' : !ME.credible ? 'Not available this quarter: you missed last quarter’s target by more than 5%.' : `Available when your target promises at least +${Math.round(META.hoMinJump * 100)}% over last quarter.`),
+    h('p', { class: 'small muted' }, fast ? '🏢 Fast-tracked by your RM: any one support, at no cost to your profit.' : ok ? 'HO pays for it, but charges the cost to your profit. Ask only when it fits your plan.' : !ME.credible ? 'Not available this quarter: you missed last quarter’s target by more than 5%.' : `Available when your target promises at least +${Math.round(META.hoMinJump * 100)}% over last quarter.`),
     h('div', { class: 'grid', style: { gap: '8px' } }, [{ id: '', name: 'No support', icon: '—', what: 'Keep the profit.', when: '' }, ...META.hoSupport].map(o => h('div', { class: `ho ${D.ho === o.id ? 'on' : ''} ${!ok && o.id ? 'off' : ''}`, onclick: () => { if (!ok && o.id) return toast('Head Office support is not available for this plan.', true); D.ho = o.id; saveDraft(); render(); } },
-      h('div', { class: 'row' }, h('b', { class: 'grow' }, `${o.icon} ${o.name}`), o.cost ? h('span', { class: 'pill' }, `${lakh(o.cost)} from profit`) : null), h('div', { class: 'small' }, o.what), o.when ? h('div', { class: 'tiny muted' }, o.when) : null))));
+      h('div', { class: 'row' }, h('b', { class: 'grow' }, `${o.icon} ${o.name}`), o.cost ? h('span', { class: 'pill' }, fast ? 'free (RM)' : `${lakh(o.cost)} from profit`) : null), h('div', { class: 'small' }, o.what), o.when ? h('div', { class: 'tiny muted' }, o.when) : null))));
 }
 
 function stepIdea(b) {
@@ -380,7 +427,7 @@ function summary(d) {
   return h('div', { class: 'grid g2' },
     h('div', {}, h('div', { class: 'small muted' }, 'Target'), h('div', { class: 'serif', style: { fontSize: '28px' } }, `${spct(d.target / 100)} · ${bandOf(d.target).label}`)),
     h('div', {}, h('div', { class: 'small muted' }, 'Customers and lead product'), F.map(id => h('div', { class: 'small' }, `${(d.grow || []).includes(id) ? '📈' : '🌱'} ${cust(id)?.name} – ${SKU((d.lead || {})[id] || 'range').name}`))),
-    h('div', {}, h('div', { class: 'small muted' }, 'Activities'), META.customerActs.filter(a => (d.acts[a] || []).length).map(a => h('div', { class: 'small' }, `${ACT(a).name}: ${d.acts[a].map(id => cust(id)?.name).join(', ')}`)), h('div', { class: 'small' }, `Digital: ${META.digitalLevels[d.digital || 0].name}`), d.ho ? h('div', { class: 'small' }, `Head Office: ${META.hoSupport.find(x => x.id === d.ho).name}`) : null),
+    h('div', {}, h('div', { class: 'small muted' }, 'Activities'), META.customerActs.filter(a => (d.acts[a] || []).length).map(a => h('div', { class: 'small' }, `${ACT(a).name}: ${d.acts[a].map(id => cust(id)?.name).join(', ')}`)), d.rmBonus ? h('div', { class: 'small' }, `🎁 Free from your RM: ${ACT(d.rmBonus.act).name} at ${cust(d.rmBonus.id)?.name}`) : null, h('div', { class: 'small' }, `Digital: ${META.digitalLevels[d.digital || 0].name}`), d.ho ? h('div', { class: 'small' }, `Head Office: ${META.hoSupport.find(x => x.id === d.ho).name}`) : null),
     h('div', {}, h('div', { class: 'small muted' }, 'Big idea'), h('div', { class: 'small' }, d.idea || '—'), d.ideaHow ? h('div', { class: 'tiny muted' }, `To do: ${d.ideaHow}`) : null, d.ideaCsf ? h('div', { class: 'tiny muted' }, `Must go right: ${d.ideaCsf}`) : null, d.ideaOdds != null ? h('div', { class: 'tiny muted' }, `Your odds: ${d.ideaOdds}%`) : null));
 }
 
@@ -388,7 +435,8 @@ function stepReview(b) {
   const problems = [], B = budget(D.target);
   if (!focus().length) problems.push('Choose at least one customer.');
   if (spent() > B) problems.push(`Your plan uses ${spent()} coins; you have ${B}.`);
-  if (D.ho && !(ME.credible && jumpFor(D.target) >= META.hoMinJump)) problems.push('Head Office support is not available for this target. Remove it on step 4.');
+  if (RM() && RM().perk === 'free' && !D.rmBonus) problems.push('You have not chosen your RM’s free activity (step 4). You can still lock.');
+  if (D.ho && !hoOk()) problems.push('Head Office support is not available for this target. Remove it on step 4.');
   if (focus().some(id => !META.customerActs.some(a => D.acts[a].includes(id)))) problems.push('A chosen customer gets no activity at all. It will notice. You can still lock.');
   if ((D.idea || '').trim().length < 12) problems.push('Your big idea is empty or very short. You can still lock, but it will add nothing.');
   else if (!(D.ideaHow || '').trim() || !(D.ideaCsf || '').trim() || D.ideaOdds == null) problems.push('Your big idea is missing what needs to be done, what must go right, or your odds. You can still lock.');
@@ -410,10 +458,12 @@ function pulseView(m) {
     h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Pace'), h('div', { class: 'v', style: { color: pv.onTrack ? 'var(--good)' : 'var(--bad)' } }, pv.onTrack ? 'On track' : 'Behind'))));
   if (ME.pulse) return m.append(h('div', { class: 'card', style: { marginTop: '14px' } }, h('h2', {}, 'Pulse decision made'), h('p', {}, `You ${ME.pulse.change ? 'adjusted the plan' : 'kept the plan as it is'}. Waiting for the facilitator to close the quarter.`)));
   if (!ME.locked) return m.append(h('p', { class: 'card' }, 'You did not lock a plan; the facilitator used your latest draft or a fallback plan.'));
-  const d = ME.locked.decision, F = [...d.grow, ...d.build];
-  P = P && P._q === ME.quarter ? P : { _q: ME.quarter, moves: [{ act: '', from: '', to: '' }, { act: '', from: '', to: '' }], swapOut: '', swapIn: '', swapLead: 'range' };
+  const d = JSON.parse(JSON.stringify(ME.locked.decision)), F = [...d.grow, ...d.build];
+  if (d.rmBonus) d.acts[d.rmBonus.act].push(d.rmBonus.id); // the RM's free activity can be moved too
+  const maxMoves = META.pulseMax + (RM() && RM().perk === 'pulse' ? 1 : 0);
+  P = P && P._q === ME.quarter ? P : { _q: ME.quarter, moves: Array.from({ length: maxMoves }, () => ({ act: '', from: '', to: '' })), swapOut: '', swapIn: '', swapLead: 'range' };
   const sel = (val, opts, on) => h('select', { onchange: e => on(e.target.value) }, opts.map(([v, t]) => h('option', { value: v, selected: v === val ? '' : null }, t)));
-  const card = h('div', { class: 'card', style: { marginTop: '14px' } }, h('h2', {}, 'One adjustment'), h('p', { class: 'muted' }, `Month 1 is done. You may move up to ${META.pulseMax} activities from one chosen customer to another, and/or swap one customer. Or keep the plan.`),
+  const card = h('div', { class: 'card', style: { marginTop: '14px' } }, h('h2', {}, 'One adjustment'), h('p', { class: 'muted' }, `Month 1 is done. You may move up to ${maxMoves} activities${maxMoves > META.pulseMax ? ' (your RM’s extra move)' : ''} from one chosen customer to another, and/or swap one customer. Or keep the plan.`),
     P.moves.map((mv, k) => h('div', { class: 'row', style: { marginBottom: '6px' } }, h('b', { class: 'small' }, `Move ${k + 1}`),
       sel(mv.act, [['', '— activity —'], ...META.customerActs.filter(a => d.acts[a].length).map(a => [a, ACT(a).name])], v => { mv.act = v; mv.from = ''; mv.to = ''; render(); }),
       mv.act ? sel(mv.from, [['', '— from —'], ...d.acts[mv.act].map(id => [id, cust(id).name])], v => { mv.from = v; }) : null,

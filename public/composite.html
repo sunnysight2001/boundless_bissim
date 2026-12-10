@@ -61,7 +61,7 @@ function render() {
   const cols = [
     ['name', 'Player', p => p.name], ['town', 'Town', p => p.town], ['target', 'Target', p => p.visual.score.targetGrowth], ['delivered', 'Delivered', p => p.visual.score.actualGrowth],
     ['score', 'Score', p => p.visual.score.total], ['par', '% par', p => p.visual.score.pctPar], ['x', 'Progress', xOf], ['coins', 'Coins', p => p.visual.coinsSpent],
-    ['persona', 'Persona', p => p.visual.persona ? p.visual.persona.style.name : ''], ['big', 'Think big', p => p.visual.thinkBig ? p.visual.thinkBig.verdict.kind : ''], ['idea', 'Big idea', p => p.visual.bigIdea ? p.visual.bigIdea.verdict : 'None'],
+    ['persona', 'Persona', p => p.visual.persona ? p.visual.persona.style.name : ''], ['big', 'Think big', p => p.visual.thinkBig ? p.visual.thinkBig.verdict.kind : ''], ['rm', 'RM challenge', p => p.visual.rm ? p.visual.rm.status : ''], ['idea', 'Big idea', p => p.visual.bigIdea ? p.visual.bigIdea.verdict : 'None'],
   ];
   const sorted = P.slice().sort((a, b) => { const f = cols.find(c => c[0] === sortKey)[2]; const x = f(a), y = f(b); return (x > y ? 1 : x < y ? -1 : 0) * sortDir; });
   m.append(h('div', { class: 'card sec', style: { overflowX: 'auto' } }, h('h2', {}, 'Every player at a glance'), h('p', { class: 'small muted' }, 'Click a column to sort. Open any player’s full report: the same report the player sees.'),
@@ -71,6 +71,7 @@ function render() {
         h('td', {}, `${spct(s.targetGrowth)} `, h('span', { class: 'tiny muted' }, s.band)), h('td', {}, h('span', { class: `pill ${s.met ? 'good' : 'bad'}` }, spct(s.actualGrowth))),
         h('td', {}, h('b', {}, Math.round(s.total))), h('td', {}, pct(s.pctPar)), h('td', {}, `${xOf(p).toFixed(2)}X`), h('td', { class: 'small' }, `${v.coinsSpent}/${v.budget}`),
         h('td', { class: 'small' }, v.persona ? v.persona.style.name : '—'), h('td', { class: 'small' }, v.thinkBig ? v.thinkBig.verdict.title : '—'),
+        h('td', { class: 'small' }, v.rm ? (v.rm.status === 'accepted' ? h('span', {}, h('span', { class: `pill ${v.rm.met ? 'good' : 'bad'}` }, `yes +${v.rm.ask}%`), v.rm.perk ? h('div', { class: 'tiny muted' }, `${v.rm.perk.icon} ${v.rm.perk.name}`) : null) : v.rm.status === 'declined' ? h('span', { class: 'pill' }, 'pushed back') : 'no answer') : '—'),
         h('td', {}, v.bigIdea ? h('span', { class: `pill ${v.bigIdea.verdict === 'Succeeded' ? 'good' : v.bigIdea.verdict === 'Did not work' ? 'bad' : ''}` }, v.bigIdea.verdict) : h('span', { class: 'tiny muted' }, 'none')),
         h('td', {}, h('a', { class: 'btn ghost small', href: full(p), target: '_blank' }, 'Full report'))); }))));
 

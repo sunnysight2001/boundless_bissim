@@ -18,6 +18,14 @@ const DIGITAL_LEVELS = [{ level: 0, name: 'None', coins: 0 }, { level: 1, name: 
 // Activities cost about twice what they did in v3.0 and hit harder, so a budget is a handful of real choices, not a page of ticks.
 // News tests were written in the old coin units: they are compared after dividing by this scale.
 const COIN_SCALE = 2;
+// Saying yes to the Regional Manager's challenge: a joint visit at one customer, plus one perk the player picks.
+const RM_PERKS = [
+  { id: 'free', icon: '🎁', name: 'One free activity', what: 'Add one activity for a chosen customer at no coin cost.' },
+  { id: 'intel', icon: '🔎', name: 'Market intel', what: 'Your RM tells you what one customer’s shoppers are quietly asking for.' },
+  { id: 'shield', icon: '🛡️', name: 'Shield', what: 'QuickBite cannot copy your activities this quarter or next.' },
+  { id: 'hofast', icon: '🏢', name: 'Head Office fast-track', what: 'One Head Office support at no cost to profit, even after a missed target.' },
+  { id: 'pulse', icon: '⚡', name: 'Extra pulse move', what: 'Three adjustments mid-quarter instead of two.' },
+];
 const ACT_IDS = ACTIVITIES.map(a => a.id);
 
 const PRODUCTS = [
@@ -348,5 +356,5 @@ function townNews(townId, q) {
 module.exports = {
   ENGINE_VERSION, QUARTERS, ACTIVITIES, ACT_IDS, PRODUCTS, MIXES, STORE_TYPES, EXISTING_SLOTS, PROSPECT_SLOTS, TOWNS, RIVALS,
   SHARED_NEWS, FLASH_NEWS, TOWN_NEWS, IDEA_TYPES, IDEA_CAP, SCORE_WEIGHTS, TUNE, TARGET_MAX, TARGET_BANDS, targetBand, budgetFor, promisedJump, TWO_X, PULSE_MAX_MOVES,
-  FIXED_COSTS, COIN_VALUE, COIN_SCALE, NATURAL_GROWTH, NATURAL_TARGET, townNews, CUSTOMER_ACTS, DIGITAL_LEVELS, ...require('./intel'),
+  FIXED_COSTS, COIN_VALUE, COIN_SCALE, RM_PERKS, NATURAL_GROWTH, NATURAL_TARGET, townNews, CUSTOMER_ACTS, DIGITAL_LEVELS, ...require('./intel'),
 };

@@ -450,6 +450,13 @@ function belowQuarter(rep) {
         h('p', { style: { marginTop: '10px' } }, h('b', {}, 'Next: '), T.next),
         h('ul', { class: 'clean small' }, O.prospects.count ? h('li', {}, `🌱 Prospects worth ${lakh(O.prospects.value)} a quarter: ${O.prospects.top.join(', ')}.`) : null, O.shelf.value > 0 ? h('li', {}, `📈 Shelf rivals still hold in our stores: about ${lakh(O.shelf.value)} (${O.shelf.top.join(', ')}).`) : null, O.hints.count ? h('li', {}, `📝 ${O.hints.count} owners hinted at demand we have not served: ${O.hints.names.join(', ')}.`) : null));
     }) : null,
+    v.rm ? sec('📣 Your Regional Manager’s challenge', v.rm.status === 'accepted' ? `Asked for +${v.rm.ask}% (you had +${v.rm.from}%). You said yes${v.rm.met ? ', and delivered.' : ', but fell short.'}` : v.rm.status === 'declined' ? `Asked for +${v.rm.ask}%. You pushed back with a reason.` : `Asked for +${v.rm.ask}%. You did not answer in time.`, el => {
+      if (v.rm.status === 'declined') return el.append(h('p', {}, `“${v.rm.reason}”`), h('p', { class: 'small muted' }, 'Saying no with a reason is a leadership skill. It counts towards Realism in your persona.'));
+      if (v.rm.status !== 'accepted') return;
+      el.append(h('div', { class: 'grid g2' },
+        v.rm.visit ? h('div', { class: 'coachbox good' }, h('b', {}, '🤝 Joint visit'), h('p', {}, v.rm.visit.text)) : null,
+        v.rm.perk ? h('div', { class: `coachbox ${v.rm.perk.worked ? 'good' : ''}` }, h('b', {}, `${v.rm.perk.icon} ${v.rm.perk.name}`), h('p', {}, v.rm.perk.story)) : null));
+    }) : null,
     bi ? sec('Your big idea, revisited', 'What you intended, what you did, and what happened.', el => el.append(h('div', { class: 'grid g2' },
       qa('1. Your bold move', bi.idea), qa('2. What you said needs to be done', bi.actionsPlanned), qa('3. What you said must go right', bi.csf), qa('4. Your odds of success', bi.odds == null ? '' : `${bi.odds}%`),
       qa('5. What actually happened in your plan?', bi.actionsTaken.join('; ')), qa('6. Did it work?', h('span', {}, h('span', { class: `pill ${bi.verdict === 'Succeeded' ? 'good' : bi.verdict === 'Partly succeeded' ? '' : 'bad'}` }, bi.verdict), bi.added > 0 ? (bi.verdict === 'Did not work' ? ` It added only ${lakh(bi.added)}.` : ` It added ${lakh(bi.added)}.`) : '', bi.linked ? '' : ' No activity in your plan backed it, so it delivered only half its value.')),

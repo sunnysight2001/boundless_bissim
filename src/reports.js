@@ -26,12 +26,14 @@ const REASON = {
   visits: 'Regular visits', scheme: 'Retailer scheme', sampling: 'Sampling', display: 'Shelf display', event: 'Local event', kam: 'Key-account manager visit',
   goodProduct: 'Products that suit its shoppers', wrongProduct: 'Pushed a product its shoppers do not buy', sameProduct: 'Same product pushed again',
   emptyPromise: 'Chosen, but no activity reached it', neglect: 'Not visited this quarter', rivalGain: 'A rival moved in while we were away',
-  newsGood: 'We helped when the news hit', newsBad: 'We were missing when the news hit', won: 'Signed its first order',
+  rmVisit: 'Joint visit with your Regional Manager', newsGood: 'We helped when the news hit', newsBad: 'We were missing when the news hit', won: 'Signed its first order',
 };
 function customerVoice(c, r, q) {
   const has = k => r.reasons.some(x => x.why === k);
   const R = r.reasons.map(x => x.why);
   if (r.won) return `“You convinced me. ${r.lead && r.lead !== 'range' ? `Let’s see how ${sku(r.lead)} moves here.` : 'Let’s see if your products move.'}”`;
+  if (r.rmVisit && r.status === 'prospect') return r.progress >= 0.5 ? '“Your Regional Manager came in person. That told me you are serious. I am close to saying yes.”' : '“Your Regional Manager came in person. I noticed. Show me a little more.”';
+  if (r.rmVisit && !r.focused) return '“Your Regional Manager came by with you. It is good to know the company cares about my store.”';
   if (r.status === 'prospect' && r.focused) return r.progress >= 0.5 ? '“I am interested. Come back once more with a reason to say yes.”' : '“You came by. I need to see more before I change suppliers.”';
   if (r.status === 'prospect') return null;
   if (has('wrongProduct')) return `“You keep pushing ${sku(r.lead)}. My shoppers do not buy it. Ask me what they want.”`;
@@ -100,7 +102,7 @@ function activityReport(team, q) {
   if (r.ho) {
     const hs = C.HO_SUPPORT.find(x => x.id === r.ho);
     const useful = { campaign: d.build.length >= 2 || d.focus.some(id => d.lead[id] !== 'range'), merch: d.acts.display.some(id => ['supermarket', 'petrol', 'mall'].includes(cust(id).type)), kam: !!r.kamId, tradefund: d.acts.scheme.some(id => ['kirana', 'distributor'].includes(cust(id).type)) }[r.ho];
-    out.push({ id: 'ho', name: `HO: ${hs.name}`, icon: hs.icon, coins: 0, cost: hs.cost, customers: r.ho === 'kam' && r.kamId ? [cust(r.kamId).name] : ['Your plan'], fit: useful ? 'great' : 'poor', change: null,
+    out.push({ id: 'ho', name: `HO: ${hs.name}`, icon: hs.icon, coins: 0, cost: hs.cost, cost: r.rm && r.rm.perk === 'hofast' ? 0 : hs.cost, customers: r.ho === 'kam' && r.kamId ? [cust(r.kamId).name] : ['Your plan'], fit: useful ? 'great' : 'poor', change: null,
       what: `Head Office spent ${L(hs.cost)} from your profit.`, learning: useful ? `It matched your plan: ${hs.when.replace(/^Useful when /, 'it helps when ').replace(/\.$/, '')}.` : `It did not match your plan. ${hs.when}`, verdict: useful ? 'good' : 'bad' });
   }
   return out;
@@ -521,6 +523,26 @@ function quarterFacts(team, q, game) {
 }
 
 // Visual data the report player draws.
+// The Regional Manager's challenge: what was asked, the answer, and what the joint visit and the perk did.
+function rmChallenge(team, q) {
+  const h = hist(team, q); if (!h || !h.challenge) return null;
+  const ch = h.challenge, r = h.result, town = townOf(team.townId), cname = id => (town.customers.find(c => c.id === id) || {}).name;
+  const out = { ask: ch.ask, from: ch.from, status: ch.status, reason: ch.reason || '', met: h.score.met };
+  if (ch.status !== 'accepted' || !r.rm) return out;
+  const row = r.rows.find(x => x.id === r.rm.visit), perk = C.RM_PERKS.find(p => p.id === r.rm.perk);
+  out.visit = row ? { name: row.name, prospect: h.prospectsAtStart.includes(row.id), won: row.won, progress: row.progress, relBefore: row.relBefore, rel: row.rel, sales: row.sales, prev: row.prev,
+    text: h.prospectsAtStart.includes(row.id) ? (row.won ? `Your RM opened the door at ${row.name}, and it signed its first order.` : `Your RM opened the door at ${row.name}: it is now ${Math.round(row.progress * 100)}% of the way to signing.`)
+      : `Your RM visited ${row.name} with you: relationship ${row.relBefore} → ${row.rel}${row.sales > row.prev ? `, sales ${L(row.prev)} → ${L(row.sales)}` : ''}.${row.focused ? '' : ' A visit opens the door; your own plan has to follow it up.'}` } : null;
+  let story = '', worked = true;
+  if (r.rm.perk === 'free') { const b = r.rm.bonus; story = b ? `A free ${(C.ACTIVITIES.find(a => a.id === b.act) || {}).name} at ${cname(b.id)}, worth ${C.ACTIVITIES.find(a => a.id === b.act).cost} coins.` : 'You did not use your free activity.'; worked = !!b; }
+  if (r.rm.perk === 'intel') { const it = ch.intel; if (!it) story = 'Your RM had no new secret to share: you had already found them all.'; else { const x = r.rows.find(y => y.id === it.id); worked = !!(x && hasL(x.lead, it.sku)); story = worked ? `Your RM said ${it.name}’s shoppers wanted ${it.skuName}. You led with it there${x.cross > 0.3 ? `, and it opened ${L(x.cross)} of new sales` : ''}.` : `Your RM said ${it.name}’s shoppers wanted ${it.skuName}, but you did not lead with it there. Intel only pays when you act on it.`; } }
+  if (r.rm.perk === 'shield') { const act = id => (C.ACTIVITIES.find(a => a.id === id) || {}).name; const parts = []; if (r.rm.shieldBlocked.length) parts.push(`QuickBite tried to copy your ${r.rm.shieldBlocked.map(act).join(' and ')} and could not`); if (r.rm.shieldStopped) parts.push(`it will not copy your ${act(r.rm.shieldStopped)} next quarter either`); story = parts.length ? `${parts.join('; ')}.` : 'QuickBite had nothing to copy this time.'; worked = parts.length > 0; }
+  if (r.rm.perk === 'hofast') { story = r.rm.hoSaved ? `Head Office support came free: ${L(r.rm.hoSaved)} stayed in your profit.` : 'You did not ask Head Office for support, so the fast-track went unused.'; worked = !!r.rm.hoSaved; }
+  if (r.rm.perk === 'pulse') { const n = ((h.decision.pulse || {}).moves || []).filter(m => m && m.act).length; worked = n > C.PULSE_MAX_MOVES; story = worked ? `You used your RM’s extra move: ${n} adjustments at the pulse.` : `You had an extra move at the pulse but made ${n} adjustment${n === 1 ? '' : 's'}.`; }
+  out.perk = { id: perk.id, icon: perk.icon, name: perk.name, story, worked };
+  return out;
+}
+
 function quarterVisual(team, q, game) {
   const town = townOf(team.townId), h = hist(team, q), r = h.result, d = E.normalize(h.decision);
   return {
@@ -535,7 +557,7 @@ function quarterVisual(team, q, game) {
     news: r.news, copiedNext: r.copiedNext, activities: C.ACTIVITIES.map(a => ({ id: a.id, name: a.name, icon: a.icon })),
     coins: d.coins, idea: d.idea ? { text: d.idea, type: h.idea.type, fit: h.idea.fit, sales: r.ideaSales, summary: h.idea.summary || '' } : null,
     insights: quarterInsights(team, q), summary: execSummary(team, q), relationships: relationships(team, q), skus: skuReport(team, q), bigIdea: bigIdeaReview(team, q), persona: personaFor(team, q), thinkBig: thinkBigReview(team, q),
-    peers: game ? peers(game, team, q) : null, survey: q === 2 ? marketSurvey(team, q) : null, lookBack: q >= 3 ? retrospective(team, q) : null,
+    rm: rmChallenge(team, q), peers: game ? peers(game, team, q) : null, survey: q === 2 ? marketSurvey(team, q) : null, lookBack: q >= 3 ? retrospective(team, q) : null,
   };
 }
 

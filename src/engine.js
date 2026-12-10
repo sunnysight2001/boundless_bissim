@@ -57,7 +57,11 @@ function normalize(d) {
   const acts = Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, [...new Set(((d.acts || {})[a] || []).map(String))]]));
   const grow = (d.grow || []).map(String), build = (d.build || []).map(String), focus = [...grow, ...build];
   const lead = Object.fromEntries(focus.map(id => [id, leadKey((d.lead || {})[id])]));
-  const coins = Object.fromEntries(C.ACT_IDS.map(a => [a, a === 'digital' ? (C.DIGITAL_LEVELS[d.digital || 0] || C.DIGITAL_LEVELS[0]).coins : acts[a].length * COST[a]]));
+  // The Regional Manager's free activity (a challenge perk) is added to the plan but costs no coins.
+  const bonus = d.rm && d.rm.perk === 'free' && d.rm.bonus && C.CUSTOMER_ACTS.includes(d.rm.bonus.act) ? d.rm.bonus : null;
+  const paid = a => acts[a].filter(id => !(bonus && bonus.act === a && bonus.id === id)).length;
+  const coins = Object.fromEntries(C.ACT_IDS.map(a => [a, a === 'digital' ? (C.DIGITAL_LEVELS[d.digital || 0] || C.DIGITAL_LEVELS[0]).coins : paid(a) * COST[a]]));
+  if (bonus && focus.includes(bonus.id) && !acts[bonus.act].includes(bonus.id)) acts[bonus.act].push(bonus.id);
   return { ...d, grow, build, focus, lead, acts, digital: Number(d.digital || 0), ho: d.ho || '', mix: Object.fromEntries(focus.map(id => [id, mixOf(lead[id])])), coins, spent: sum(Object.values(coins)) };
 }
 const budgetOf = (state, target) => C.budgetFor(target, state.lastSales, state.startSales, state.credible !== false);
@@ -92,11 +96,17 @@ function validate(town, state, raw, q) {
     if (l === 'nourish' && q < 3) errs.push('Nourish Cacao launches in Q3.');
   }
   for (const a of C.CUSTOMER_ACTS) if (d.acts[a].some(id => !d.focus.includes(id))) errs.push('Activities can only go to customers you chose.');
+  const bonus = d.rm && d.rm.perk === 'free' ? d.rm.bonus : null;
+  if (bonus) {
+    if (!C.CUSTOMER_ACTS.includes(bonus.act) || !d.focus.includes(bonus.id)) errs.push('Your RM’s free activity must go to one of your chosen customers.');
+    else if (((raw.acts || {})[bonus.act] || []).includes(bonus.id)) errs.push('Your RM’s free activity must be one that customer does not already have.');
+  }
   if (!C.DIGITAL_LEVELS[d.digital]) errs.push('Unknown digital level.');
   const budget = budgetOf(state, d.target);
   if (d.spent > budget) errs.push(`You have ${budget} Cocoa Coins; this plan needs ${d.spent}.`);
   if (d.ho) {
     if (!C.HO_SUPPORT.some(h => h.id === d.ho)) errs.push('Unknown Head Office support.');
+    else if (d.rm && d.rm.perk === 'hofast') { /* the RM fast-tracked Head Office support: always available, at no cost */ }
     else if (state.credible === false) errs.push('Head Office backs managers who deliver. You missed last quarter’s target by more than 5%, so there is no HO support this quarter.');
     else if (jumpOf(state, d.target) < C.HO_MIN_JUMP - 1e-9) errs.push(`Head Office backs plans that promise at least +${Math.round(C.HO_MIN_JUMP * 100)}% over last quarter.`);
   }
@@ -114,17 +124,22 @@ function applyPulse(state, raw, pulse) {
     (state.customers[pulse.swapIn].status === 'prospect' ? d.build : d.grow).push(pulse.swapIn);
     if (d.grow.length > 3 || d.build.length > 3) throw new Error('That swap would give you more than 3 customers in one group.');
     for (const a of C.CUSTOMER_ACTS) d.acts[a] = d.acts[a].map(id => (id === pulse.swapOut ? pulse.swapIn : id));
+    if (d.rm && d.rm.bonus && d.rm.bonus.id === pulse.swapOut) d.rm = { ...d.rm, bonus: { ...d.rm.bonus, id: pulse.swapIn } };
     d.lead[pulse.swapIn] = leadKey(pulse.swapLead); delete d.lead[pulse.swapOut];
   }
   const moves = (pulse.moves || []).filter(m => m && m.act);
-  if (moves.length > C.PULSE_MAX_MOVES) throw new Error(`Move at most ${C.PULSE_MAX_MOVES} activities at the pulse.`);
+  const maxMoves = C.PULSE_MAX_MOVES + (d.rm && d.rm.perk === 'pulse' ? 1 : 0);
+  if (moves.length > maxMoves) throw new Error(`Move at most ${maxMoves} activities at the pulse.`);
   const focus = [...d.grow, ...d.build];
   for (const m of moves) {
     if (!C.CUSTOMER_ACTS.includes(m.act)) throw new Error('Unknown activity.');
     if (!d.acts[m.act].includes(m.from)) throw new Error('You can only move an activity a customer already has.');
     if (!focus.includes(m.to) || d.acts[m.act].includes(m.to)) throw new Error('Move each activity to another chosen customer that does not have it yet.');
     d.acts[m.act] = d.acts[m.act].map(id => (id === m.from ? m.to : id));
+    if (d.rm && d.rm.bonus && d.rm.bonus.act === m.act && d.rm.bonus.id === m.from) d.rm = { ...d.rm, bonus: { ...d.rm.bonus, id: m.to } };
   }
+  // normalize() merged the RM's free activity into the plan: take it out again so it stays free.
+  if (d.rm && d.rm.perk === 'free' && d.rm.bonus) d.acts[d.rm.bonus.act] = d.acts[d.rm.bonus.act].filter(id => id !== d.rm.bonus.id);
   const { focus: _f, mix: _m, coins: _c, spent: _s, ...out } = d;
   return out;
 }
@@ -172,7 +187,9 @@ function runQuarter(town, prev, raw, q, opts = {}) {
   const news = opts.news || C.townNews(town.id, q);
   const idea = opts.idea || { type: 'none', fit: 0 };
   const ruleOn = q >= 4;
-  const copyActive = state.copied.filter(c => q - c.fromQ >= 1 && q - c.fromQ <= 2).map(c => c.activity);
+  const rm = d.rm || null, shield = rm && rm.perk === 'shield';
+  const copyWould = state.copied.filter(c => q - c.fromQ >= 1 && q - c.fromQ <= 2).map(c => c.activity);
+  const copyActive = shield ? [] : copyWould; // the RM's shield: QuickBite cannot copy this quarter
   const ho = d.ho || '';
   const kamId = ho === 'kam' ? d.focus.slice().sort((a, b) => Math.max(prev.customers[b].lastSales, town.customers.find(c => c.id === b).potential * 0.6) - Math.max(prev.customers[a].lastSales, town.customers.find(c => c.id === a).potential * 0.6))[0] : null;
 
@@ -189,6 +206,7 @@ function runQuarter(town, prev, raw, q, opts = {}) {
     const focused = d.focus.includes(c.id), lead = focused ? d.lead[c.id] : null;
     const acts = C.CUSTOMER_ACTS.filter(a => d.acts[a].includes(c.id));
     const relBefore = s.rel, reasons = [], rr = (delta, why) => { s.rel += delta; reasons.push({ delta, why }); };
+    const rmHere = !!rm && rm.visit === c.id; // the Regional Manager's joint visit
     const fit = lead ? fitOf(c, lead, q) : null;
 
     // the push each activity gives at this store
@@ -211,11 +229,13 @@ function runQuarter(town, prev, raw, q, opts = {}) {
     let sales = 0, status = s.status, won = false, baseline = 0, crossSales = 0, nourishExtra = 0, rivalGain = false;
 
     if (s.status === 'prospect') {
-      if (focused) {
-        let gain = C.TUNE.win * E * relF * productF;
-        if (ho === 'campaign') gain += 0.08;
-        if (d.digital && c.tags.includes('youth')) gain += 0.04 * d.digital;
-        for (const n of newsOut) if (n.ok && n.effect.progress && matches(n.effect, c, d)) gain += n.effect.progress;
+      if (focused || rmHere) {
+        let gain = focused ? C.TUNE.win * E * relF * productF : 0;
+        if (!focused) s.progress *= 0.8;
+        if (rmHere) gain += 0.25; // the RM opened the door
+        if (focused && ho === 'campaign') gain += 0.08;
+        if (focused && d.digital && c.tags.includes('youth')) gain += 0.04 * d.digital;
+        if (focused) for (const n of newsOut) if (n.ok && n.effect.progress && matches(n.effect, c, d)) gain += n.effect.progress;
         s.progress += gain;
         if (s.progress >= 1) { s.status = 'won'; s.wonQ = q; won = true; status = 'won'; sales = C.TUNE.winStart * c.potential * (0.7 + 0.3 * productF); baseline = sales; s.rel = Math.max(s.rel, 50); }
       } else s.progress *= 0.8;
@@ -223,7 +243,8 @@ function runQuarter(town, prev, raw, q, opts = {}) {
       const ramp = s.status === 'won' ? c.potential * Math.min(C.TUNE.winCap, C.TUNE.winStart + 0.25 * (q - s.wonQ)) : s.base * (1 + C.NATURAL_GROWTH);
       baseline = focused ? ramp : ramp * 0.97;
       sales = focused ? ramp * (1 + C.TUNE.lift * E * relF * productF * headroom - (fit < 0.45 ? 0.05 : 0)) : baseline;
-      if (!focused && c.intel.rivalPosition === 'leads here' && s.rel < 55) { sales *= 0.95; rivalGain = true; }
+      if (!focused && !rmHere && c.intel.rivalPosition === 'leads here' && s.rel < 55) { sales *= 0.95; rivalGain = true; }
+      if (rmHere) sales *= 1.04; // a joint visit with the RM: a little extra business this quarter
       if (s.rel < 30) sales *= 0.93;
       if (s.status === 'existing') s.base = s.base * (1 + C.NATURAL_GROWTH);
       // hidden potential: leading with the product this store's shoppers secretly want opens a new stream of sales
@@ -251,11 +272,12 @@ function runQuarter(town, prev, raw, q, opts = {}) {
     if (acts.includes('display')) rr(3, 'display');
     if (acts.includes('event')) rr(2, 'event');
     if (c.id === kamId) rr(12, 'kam');
+    if (rmHere) rr(15, 'rmVisit');
     if (focused && fit >= 0.75) rr(3, 'goodProduct');
     if (focused && fit < 0.45) rr(-6, 'wrongProduct');
     if (focused && lead === s.lastLead && fit < 0.6 && acts.includes('visits')) rr(-3, 'sameProduct');
     if (focused && !acts.length) rr(-2, 'emptyPromise');
-    if (!focused && s.status !== 'prospect') rr(rivalGain ? -8 : -4, rivalGain ? 'rivalGain' : 'neglect');
+    if (!focused && !rmHere && s.status !== 'prospect') rr(rivalGain ? -8 : -4, rivalGain ? 'rivalGain' : 'neglect');
     for (const n of newsHits) if (n.good) rr(3, 'newsGood'); else rr(-6, 'newsBad');
     if (won) reasons.push({ delta: 0, why: 'won' });
     s.rel = Math.round(clamp(s.rel, 0, 100));
@@ -283,7 +305,7 @@ function runQuarter(town, prev, raw, q, opts = {}) {
       status, won, progress: r2(Math.min(1, s.progress)), sales: r2(sales), prev: r2(prev.customers[c.id].lastSales), baseline: r2(baseline), push: r2(E),
       cross: r2(crossSales), hidden: c.intel.hidden ? c.intel.hidden.sku : null, nourishSales: r2(nourishExtra), relBefore, rel: s.rel, reasons, rivalGain, headroom: r2(headroom),
       skuSales: Object.fromEntries(Object.entries(skuSales).map(([k, v]) => [k, r2(v)])), premShare: sales ? premium / sales : 0, market: r1(c.market * Math.pow(1.02, q)),
-      mix: lead ? mixOf(lead) : null,
+      mix: lead ? mixOf(lead) : null, rmVisit: rmHere,
     });
   }
 
@@ -299,7 +321,7 @@ function runQuarter(town, prev, raw, q, opts = {}) {
   const skuTotals = Object.fromEntries(C.SKU_IDS.map(k => [k, r2(sum(rows.map(r => r.skuSales[k])))]));
   const schemeCut = sum(rows.filter(r => d.acts.scheme.includes(r.id)).map(r => r.sales * 0.03));
   const grossMargin = sum(C.SKUS.map(k => skuTotals[k.id] * k.margin)) - schemeCut + ideaSales * 0.35;
-  const hoCost = ho ? C.HO_SUPPORT.find(h => h.id === ho).cost : 0;
+  const hoFull = ho ? C.HO_SUPPORT.find(h => h.id === ho).cost : 0, hoCost = rm && rm.perk === 'hofast' ? 0 : hoFull;
   const coinCost = d.spent * C.COIN_VALUE;
   const profit = grossMargin - C.FIXED_COSTS - coinCost - hoCost;
   const premiumSales = sum(C.SKUS.filter(k => k.premium).map(k => skuTotals[k.id]));
@@ -308,7 +330,7 @@ function runQuarter(town, prev, raw, q, opts = {}) {
 
   // rival copies this quarter's biggest activity next quarter
   const top = C.ACT_IDS.slice().sort((a, b) => (d.coins[b] || 0) - (d.coins[a] || 0))[0];
-  if (d.coins[top] > 0) state.copied.push({ activity: top, fromQ: q });
+  if (d.coins[top] > 0 && !shield) state.copied.push({ activity: top, fromQ: q });
 
   const fatigueMeter = Object.fromEntries(C.CUSTOMER_ACTS.map(a => {
     const f = d.focus.map(id => state.customers[id].fatigue[a]);
@@ -316,6 +338,7 @@ function runQuarter(town, prev, raw, q, opts = {}) {
   }));
   const market = sum(rows.map(r => r.market));
   const result = {
+    rm: rm ? { visit: rm.visit, perk: rm.perk, bonus: rm.bonus || null, shieldBlocked: shield ? [...new Set(copyWould)] : [], shieldStopped: shield && d.coins[top] > 0 ? top : null, hoSaved: rm.perk === 'hofast' ? hoFull : 0 } : null,
     q, sales: r1(sales), profit: r1(profit), grossMargin: r1(grossMargin), ideaSales: r1(ideaSales), ideaValue: r2(ideaValue), ideaLinked: linked,
     premiumShare: r2(premiumSales / Math.max(1, sales)), prevSales: r1(prev.lastSales), startSales: prev.startSales,
     growth: r2(sales / prev.lastSales - 1), cumGrowth: r2(sales / prev.startSales - 1), existingSales: r1(existingSales), newSales: r1(newSales),
@@ -437,7 +460,8 @@ function profileDims(history) {
     const pShare = prospects / Math.max(1, f.length);
     return {
       'Ambition': s.ambition,
-      'Realism': clamp(1 - Math.abs(s.targetGrowth - s.actualGrowth) / 0.2, 0, 1),
+      // pushing back on the RM with a reason is a realistic manager's move
+      'Realism': clamp(1 - Math.abs(s.targetGrowth - s.actualGrowth) / 0.2 + (h.challenge && h.challenge.status === 'declined' ? 0.1 : 0), 0, 1),
       'Risk appetite': clamp(0.5 * prospects / 3 + 0.5 * clamp((s.promisedJump || 0) / 0.3, 0, 1), 0, 1),
       'Innovation': clamp(0.6 * r.ideaValue + 0.4 * (r.rows.filter(x => x.cross > 0.3).length / 3), 0, 1),
       'Customer balance': clamp(1 - Math.abs(pShare - 0.45) / 0.55, 0, 1),
