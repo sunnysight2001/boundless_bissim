@@ -59,7 +59,13 @@ function requireTeam(req, res, next) {
   req.team = team; req.member = s.member; next();
 }
 function requireTeamOrAdmin(req, res, next) {
-  if (sessionFrom(req, 'admin')) { req.isAdmin = true; return next(); }
+  if (sessionFrom(req, 'admin')) {
+    req.isAdmin = true;
+    // The facilitator may also be logged in as a player in the same browser: remember that player too.
+    const s = sessionFrom(req, 'team'), t = s && game().teams.find(x => x.id === s.teamId && !x.revoked);
+    if (t) { req.team = t; req.member = s.member; }
+    return next();
+  }
   return requireTeam(req, res, next);
 }
 const attempts = new Map();
@@ -250,7 +256,8 @@ app.post('/api/pulse', requireTeam, wrap(async (req, res) => {
 
 // Reports, films and profiles: a team sees its own published ones; the admin sees everything.
 function teamFor(req) {
-  if (req.isAdmin) { const t = game().teams.find(x => x.id === req.params.teamId); if (!t) throw new Error('Team not found.'); return t; }
+  if (req.isAdmin && !req.params.teamId && req.team) return req.team; // a link with no player named: the player logged in here
+  if (req.isAdmin) { const t = game().teams.find(x => x.id === req.params.teamId); if (!t) throw new Error(req.params.teamId ? 'Player not found.' : 'Open this report from the facilitator console (Reports tab), or log in as a player.'); return t; }
   if (req.params.teamId && req.params.teamId !== req.team.id) throw new Error('Not your team.');
   return req.team;
 }

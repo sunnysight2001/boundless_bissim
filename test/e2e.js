@@ -12,10 +12,11 @@ const C = require('../src/config');
 const assert = (c, m) => { if (!c) throw new Error('FAILED: ' + m); };
 let base;
 function client() {
-  let cookie = '';
+  const jar = {}; // keeps every cookie, like a browser (a player and the facilitator can be logged in together)
   return async (method, url, body) => {
+    const cookie = Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
     const res = await fetch(base + url, { method, headers: { 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined });
-    const sc = res.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+    for (const sc of res.headers.getSetCookie ? res.headers.getSetCookie() : [res.headers.get('set-cookie')].filter(Boolean)) { const [kv] = sc.split(';'); const i = kv.indexOf('='); jar[kv.slice(0, i)] = kv.slice(i + 1); }
     const data = await res.json().catch(() => ({}));
     return { status: res.status, data };
   };
@@ -124,6 +125,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       if (q === 2) assert(v.survey && v.survey.rivals.length === 3, 'Q2 market survey');
       if (q === 3) assert(v.lookBack && typeof v.lookBack.story === 'string', 'Q3 look-back');
       assert((await players[0].a('GET', `/api/report/${q}/${st.teams[1].id}`)).status === 400, 'cannot see another team');
+      if (q === 1) { // facilitator and player logged in in the same browser: a plain report link shows that player's report
+        const both = client(); await both('POST', '/api/login', { passkey: players[0].t.passkey, name: players[0].t.name }); await both('POST', '/api/admin/login', { password: 'test-admin' });
+        const r1 = await both('GET', `/api/report/${q}`); assert(r1.status === 200 && r1.data.visual.team === players[0].t.name, 'report works with both logins: ' + r1.data.error);
+      }
       const room = (await admin('GET', `/api/admin/room/${q}`)).data;
       assert(room.teams.length === 4 && room.text.patterns.length === 3, 'room report');
       const lines = st.teams.map(t => `${t.name}: ${t.history.find(h => h.q === q).score.total} (${Math.round(t.history.find(h => h.q === q).score.pctPar * 100)}% par)`);
