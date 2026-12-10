@@ -3,71 +3,81 @@ const C = require('../src/config');
 const E = require('../src/engine');
 
 function seeded(seed) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+const W = { sampling: 1.0, display: 0.9, scheme: 1.1, event: 1.2, visits: 0.8 };
 
-// Smart bot: picks the activities that fit its customers, answers the news, gives a good idea.
+// Smart bot: reads the news and the customer clues, picks the right customers, products and activities, and sets the
+// boldest target its own forecast says it can deliver.
 function smartPlan(town, st, q, opts = {}) {
   const cust = id => town.customers.find(c => c.id === id);
+  const S = id => st.customers[id];
   const news = [...C.townNews(town.id, q), ...(q >= 2 ? [C.FLASH_NEWS[q]] : [])];
-  const active = town.customers.filter(c => st.customers[c.id].status !== 'prospect');
-  const prospects = town.customers.filter(c => st.customers[c.id].status === 'prospect');
-  const want = new Set();
-  // news-driven choices
-  for (const n of news) {
-    const t = JSON.stringify(n.test);
+  const nj = news.map(n => JSON.stringify(n.test));
+  const active = town.customers.filter(c => S(c.id).status !== 'prospect');
+  const prospects = town.customers.filter(c => S(c.id).status === 'prospect');
+  const grow = [], build = [];
+  const addG = id => { if (!grow.includes(id) && grow.length < 3) grow.push(id); };
+  const addB = id => { if (!build.includes(id) && build.length < (opts.prospects ?? 3)) build.push(id); };
+  for (const t of nj) {
     const tag = (t.match(/"tag":"(\w+)"/) || [])[1];
-    if (t.includes('focusProspect')) { const p = prospects.find(c => !tag || c.tags.includes(tag)); if (p) want.add(p.id); }
-    else if (tag && tag !== 'school' && (t.includes('focusTag'))) { const c = active.find(x => x.tags.includes(tag)) || prospects.find(x => x.tags.includes(tag)); if (c) want.add(c.id); }
+    if (t.includes('focusProspect')) { const p = prospects.find(c => !tag || c.tags.includes(tag)); if (p) addB(p.id); }
+    else if (tag && tag !== 'school' && t.includes('focusTag')) { const c = active.find(x => x.tags.includes(tag)); if (c) addG(c.id); }
   }
-  for (const c of active.sort((a, b) => st.customers[b.id].lastSales - st.customers[a.id].lastSales)) if ([...want].filter(id => st.customers[id].status !== 'prospect').length < 3 && !(q >= 4 && c.tags.includes('school'))) want.add(c.id);
-  let focus = [...want];
-  const act = focus.filter(id => st.customers[id].status !== 'prospect').slice(0, 3);
-  let pro = focus.filter(id => st.customers[id].status === 'prospect');
-  const inProgress = prospects.filter(c => st.customers[c.id].progress > 0.3).map(c => c.id);
-  pro = [...new Set([...pro, ...inProgress, ...prospects.sort((a, b) => b.potential - a.potential).map(c => c.id)])].slice(0, opts.prospects ?? 2);
-  focus = [...act, ...pro];
-  const mix = {};
-  for (const id of focus) mix[id] = E.bestMix(cust(id));
-  // premium-mix news
-  const premNeed = news.filter(n => JSON.stringify(n.test).includes('"mix":"premium"')).length;
-  if (premNeed) { const sorted = focus.slice().sort((a, b) => cust(b).prem - cust(a).prem); sorted.slice(0, 2).forEach(id => { mix[id] = 'premium'; }); }
-  if (news.some(n => JSON.stringify(n.test).includes('"mix":"everyday"'))) { const c = focus.find(id => cust(id).prem <= 0.3); if (c) mix[c] = 'everyday'; }
-  // coins: weight by affinity across focus, then make sure news minimums are met
-  const w = Object.fromEntries(C.ACT_IDS.map(a => [a, focus.reduce((s, id) => s + cust(id).aff[a] * (1 - st.customers[id].fatigue[a]), 0)]));
-  const copied = st.copied.find(c => c.fromQ === q - 1);
-  if (copied) w[copied.activity] *= 0.4;
-  const top = C.ACT_IDS.slice().sort((a, b) => w[b] - w[a]);
-  const coins = Object.fromEntries(C.ACT_IDS.map(a => [a, 0]));
+  const value = c => S(c.id).lastSales * (1 + (c.intel.hidden && (c.intel.hidden.sku !== 'nourish' || q >= 3) ? 0.6 : 0)) * (S(c.id).lastSales / c.market < 0.7 ? 1 : 0.6);
+  active.filter(c => !(q >= 4 && c.tags.includes('school'))).sort((a, b) => value(b) - value(a)).forEach(c => addG(c.id));
+  prospects.filter(c => S(c.id).progress > 0.2).sort((a, b) => S(b.id).progress - S(a.id).progress).forEach(c => addB(c.id));
+  prospects.sort((a, b) => b.potential - a.potential).forEach(c => addB(c.id));
+  const focus = [...grow, ...build];
+  const lead = Object.fromEntries(focus.map(id => [id, E.bestLead(cust(id), q)]));
+  if (nj.some(t => t.includes('"mix":"premium"'))) focus.filter(id => cust(id).fit.dark70 >= 0.6 || cust(id).fit.celebration >= 0.6).slice(0, 2).forEach(id => { if (!C.SKUS.find(s => s.id === lead[id]).premium) lead[id] = cust(id).fit.dark70 >= cust(id).fit.celebration ? 'dark70' : 'celebration'; });
+  if (nj.some(t => t.includes('"mix":"everyday"'))) { const id = focus.find(x => cust(x).tags.includes('youth') || cust(x).fit.crispbite >= 0.8); if (id) lead[id] = cust(id).fit.mini > cust(id).fit.crispbite ? 'mini' : 'crispbite'; }
+  if (q >= 3 && nj.some(t => t.includes('nourish'))) { const id = grow.find(x => cust(x).fit.nourish >= 0.8); if (id) lead[id] = 'nourish'; }
+
+  // news minimums (coins per activity), then the best-value activity slots until the budget runs out
   const mins = {};
-  for (const n of news) for (const m of JSON.stringify(n.test).matchAll(/"activity":"(\w+)","min":(\d+)/g)) mins[m[1]] = Math.max(mins[m[1]] || 0, Number(m[2]));
-  if (q >= 4) { delete mins.sampling; }
-  let left = 100;
-  for (const [a, v] of Object.entries(mins)) { if (left >= v) { coins[a] = v; left -= v; } }
-  const share = [0.5, 0.3, 0.2];
-  top.slice(0, 3).forEach((a, i) => { coins[a] += Math.round(left * share[i]); });
-  coins[top[0]] += 100 - Object.values(coins).reduce((s, x) => s + x, 0);
-  const nourish = q >= 3 ? active.filter(c => c.nourishFit >= 0.8).slice(0, 3).map(c => c.id) : [];
-  const plan = { target: 0, focus, mix, coins, nourish, idea: 'x' };
-  // scale the 100-coin plan to the budget a target earns (bold targets get bigger budgets)
-  const scaled = t => { const b = C.coinBudget(t), out = Object.fromEntries(C.ACT_IDS.map(a => [a, Math.floor(coins[a] * b / 100)])); out[top[0]] += b - Object.values(out).reduce((x, y) => x + y, 0); return { ...plan, target: t, coins: out }; };
-  const est = p => E.runQuarter(town, st, p, q, { news: C.townNews(town.id, q), idea: { type: 'event', fit: 0.8 } }).result.growth;
-  if (opts.target != null) return scaled(opts.target);
-  // a sensible team forecasts from what it knows: the boldest target its own (bigger) budget can still deliver
-  for (let t = 40; t >= 0; t--) { const p = scaled(t); if (Math.round(est(p) * 100) >= t + (opts.margin ?? 1)) return p; }
-  return scaled(0);
-  return plan;
+  for (const t of nj) for (const m of t.matchAll(/"activity":"(\w+)","min":(\d+)/g)) mins[m[1]] = Math.max(mins[m[1]] || 0, Number(m[2]));
+  const copied = st.copied.find(c => c.fromQ === q - 1);
+  const blocked = (id, a) => q >= 4 && cust(id).tags.includes('school') && (a === 'sampling' || a === 'event');
+  const slotValue = (id, a) => blocked(id, a) ? 0 : cust(id).aff[a] * W[a] * (1 - 0.6 * S(id).fatigue[a]) * (copied && copied.activity === a ? 0.7 : 1) * (a === 'visits' && S(id).rel < 50 ? 1.6 : 1) / E.COST[a];
+  const build_ = budget => {
+    const acts = Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, []]));
+    let digital = mins.digital ? 1 : (opts.digital ?? 1), spent = digital * 15;
+    for (const [a, v] of Object.entries(mins)) {
+      if (a === 'digital') continue;
+      const need = Math.ceil(v / E.COST[a]);
+      focus.filter(id => !blocked(id, a)).sort((x, y) => cust(y).aff[a] - cust(x).aff[a]).slice(0, need).forEach(id => { if (spent + E.COST[a] <= budget) { acts[a].push(id); spent += E.COST[a]; } });
+    }
+    const slots = focus.flatMap(id => C.CUSTOMER_ACTS.map(a => ({ id, a, v: slotValue(id, a) }))).filter(x => x.v > 0.06).sort((x, y) => y.v - x.v);
+    const per = Object.fromEntries(focus.map(id => [id, C.CUSTOMER_ACTS.filter(a => acts[a].includes(id)).length]));
+    for (const x of slots) {
+      if (acts[x.a].includes(x.id) || per[x.id] >= 3 || spent + E.COST[x.a] > budget) continue;
+      acts[x.a].push(x.id); per[x.id]++; spent += E.COST[x.a];
+    }
+    if (budget - spent >= 15 && digital < 2) { digital++; spent += 15; }
+    return { acts, digital };
+  };
+  const ho = t => {
+    if (E.jumpOf(st, t) < C.HO_MIN_JUMP || st.credible === false) return '';
+    if (build.length >= 2) return 'campaign';
+    return 'kam';
+  };
+  const plan = t => { const b = E.budgetOf(st, t); const { acts, digital } = build_(b); return { target: t, grow, build, lead, acts, digital, ho: opts.ho === false ? '' : ho(t), idea: 'x' }; };
+  if (opts.target != null) return plan(opts.target);
+  const est = p => E.runQuarter(town, st, p, q, { news: C.townNews(town.id, q), idea: { type: 'event', fit: 0.8 } }).result.sales;
+  for (let t = C.TARGET_MAX; t >= 0; t--) { const p = plan(t); if (est(p) >= st.startSales * (1 + (t + (opts.margin ?? 1)) / 100)) return p; }
+  return plan(0);
 }
 
 function randomPlan(town, st, q, rnd) {
-  const active = town.customers.filter(c => st.customers[c.id].status !== 'prospect').sort(() => rnd() - 0.5).slice(0, 1 + Math.floor(rnd() * 3));
-  const pro = town.customers.filter(c => st.customers[c.id].status === 'prospect').sort(() => rnd() - 0.5).slice(0, Math.floor(rnd() * 3));
-  const focus = [...active, ...pro].map(c => c.id);
-  const mixes = Object.keys(C.MIXES);
-  const raw = C.ACT_IDS.map(() => rnd() ** 2);
-  const tot = raw.reduce((s, x) => s + x, 0);
-  const target = Math.round(rnd() * 40), b = C.coinBudget(target);
-  const coins = Object.fromEntries(C.ACT_IDS.map((a, i) => [a, Math.floor(raw[i] / tot * b)]));
-  coins.sampling += b - Object.values(coins).reduce((s, x) => s + x, 0);
-  return { target, focus, mix: Object.fromEntries(focus.map(id => [id, mixes[Math.floor(rnd() * 3)]])), coins, nourish: [], idea: '' };
+  const grow = town.customers.filter(c => st.customers[c.id].status !== 'prospect').sort(() => rnd() - 0.5).slice(0, 1 + Math.floor(rnd() * 3)).map(c => c.id);
+  const build = town.customers.filter(c => st.customers[c.id].status === 'prospect').sort(() => rnd() - 0.5).slice(0, Math.floor(rnd() * 4)).map(c => c.id);
+  const focus = [...grow, ...build];
+  const skus = C.SKU_IDS.filter(s => s !== 'nourish' || q >= 3).concat('range');
+  const target = Math.min(150, Math.max(0, Math.round((st.lastSales / st.startSales - 1) * 100 + rnd() * 30)));
+  const budget = E.budgetOf(st, target);
+  const acts = Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, []]));
+  let spent = 0; const digital = Math.floor(rnd() * 3); spent += digital * 15;
+  for (let k = 0; k < 12; k++) { const a = C.CUSTOMER_ACTS[Math.floor(rnd() * 5)], id = focus[Math.floor(rnd() * focus.length)]; if (!acts[a].includes(id) && spent + E.COST[a] <= budget) { acts[a].push(id); spent += E.COST[a]; } }
+  return { target, grow, build, lead: Object.fromEntries(focus.map(id => [id, skus[Math.floor(rnd() * skus.length)]])), acts, digital, ho: '', idea: '' };
 }
 
 module.exports = { smartPlan, randomPlan, seeded };

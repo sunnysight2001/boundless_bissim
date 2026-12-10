@@ -1,11 +1,17 @@
-// Player screen: town, the five decisions, the mid-quarter pulse, reports.
-let META, ME, D = null, step = 0, tab = 'quarter', lastKey = '';
-// Bold targets get backing (same rule as the server's coinBudget): 0–14% → 100 coins, +15 per 5 points, up to 160.
-const budget = t => Math.min(160, 100 + 15 * Math.max(0, Math.floor((Number(t) - 10) / 5)));
-const STEPS = ['Target', 'Customers', 'Product mix', 'Cocoa Coins', 'Big idea', 'Review & lock'];
-const key = () => `bt-draft-${ME.team.id}-${ME.quarter}`;
+// Player screen: the briefing, town / customer / product intelligence, the six-step quarter plan, the pulse, reports.
+let META, ME, D = null, step = 0, tab = 'quarter', lastKey = '', custFilter = 'all';
+const STEPS = ['Target', 'Customers', 'Products', 'Activities', 'Big idea', 'Review & lock'];
+const key = () => `bt3-draft-${ME.team.id}-${ME.quarter}`;
 const cust = id => ME.town.customers.find(c => c.id === id);
 const isActive = c => c.status !== 'prospect';
+const ACT = id => META.activities.find(a => a.id === id);
+const SKU = id => (id === 'range' ? { id: 'range', name: 'Full range' } : META.skus.find(s => s.id === id));
+const skuAvail = q => META.skus.filter(s => !s.launchQuarter || q >= s.launchQuarter);
+// Same rules as the server: the budget grows with the jump you promise over last quarter (halved after a big miss).
+const jumpFor = t => ME.startSales * (1 + t / 100) / ME.lastSalesExact - 1;
+const budget = t => Math.min(200, 100 + 5 * Math.round(Math.max(0, jumpFor(t) - 0.05) * 60 * (ME.credible ? 1 : 0.5)));
+const bandOf = t => META.targetBands.find(b => b.max == null || t <= b.max);
+const BAND_COLOR = { safe: 'var(--teal-2)', stretch: 'var(--gold-2)', bold: '#f7c9a5', verybold: '#f3a7a7' };
 
 async function load(first) {
   try { ME = await api('GET', '/api/me'); } catch (e) { if (e.status === 401) location.href = '/'; return; }
@@ -15,13 +21,23 @@ async function load(first) {
   if (first || k !== lastKey) { lastKey = k; render(); }
   else updateLight();
 }
+function blankDraft() {
+  return { target: Math.max(0, Math.round(ME.cumulative * 100) + 10), grow: [], build: [], lead: {}, acts: Object.fromEntries(META.customerActs.map(a => [a, []])), digital: 1, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '' };
+}
 function loadDraft() {
   const saved = ME.quarter ? localStorage.getItem(key()) : null;
-  D = saved ? JSON.parse(saved) : { target: 10, focus: [], mix: {}, coins: Object.fromEntries(META.activities.map(a => [a.id, 0])), nourish: [], idea: '' };
+  D = saved ? JSON.parse(saved) : ME.draft ? { ...blankDraft(), ...ME.draft } : blankDraft();
   D._q = ME.quarter;
 }
-const saveDraft = () => { if (ME.quarter) localStorage.setItem(key(), JSON.stringify(D)); };
+let saveTimer = null;
+const saveDraft = () => {
+  if (!ME.quarter) return;
+  localStorage.setItem(key(), JSON.stringify(D));
+  clearTimeout(saveTimer); saveTimer = setTimeout(() => { if (ME.phase === 'decide' && !ME.locked) api('POST', '/api/draft', { decision: decision() }).catch(() => {}); }, 1500);
+};
 const decision = () => { const { _q, ...d } = D; return d; };
+const focus = () => [...D.grow, ...D.build];
+const spent = () => META.customerActs.reduce((s, a) => s + D.acts[a].length * ACT(a).cost, 0) + META.digitalLevels[D.digital].coins;
 
 function updateLight() {
   const c = $('#clock');
@@ -33,38 +49,132 @@ setInterval(() => load(false), 6000);
 $('#out').onclick = async () => { await api('POST', '/api/logout'); location.href = '/'; };
 
 function render() {
-  $('#who').innerHTML = `<b>${esc(ME.team.name)}</b> · ${esc(ME.town.name)} · ${esc(ME.me)}`;
-  const tabs = [['quarter', ME.quarter ? `Quarter ${ME.quarter}` : 'Start'], ['town', 'Our town'], ['reports', `Reports${ME.reports.length ? ` (${ME.reports.length})` : ''}`]];
-  if (ME.leaderboard) tabs.push(['board', 'Leaderboard']);
-  $('#tabs').replaceChildren(...tabs.map(([id, t]) => h('button', { class: tab === id ? 'on' : '', onclick: () => { tab = id; render(); } }, t)));
+  $('#who').innerHTML = `<b>${esc(ME.me)}</b> · Area Business Manager, ${esc(ME.town.name)}`;
+  const tabs = [['quarter', ME.quarter ? `Quarter ${ME.quarter}` : 'Start'], ['brief', 'Briefing'], ['town', 'My town'], ['customers', 'Customers'], ['products', 'Products'], ['reports', `Reports${ME.reports.length ? ` (${ME.reports.length})` : ''}`]];
+  if (ME.leaderboard) tabs.push(['board', 'The race']);
+  $('#tabs').replaceChildren(...tabs.map(([id, t]) => h('button', { class: tab === id ? 'on' : '', onclick: () => { tab = id; render(); window.scrollTo(0, 0); } }, t)));
   const y = window.scrollY; const m = $('#main'); m.replaceChildren();
-  ({ quarter: viewQuarter, town: viewTown, reports: viewReports, board: viewBoard })[tab](m);
+  ({ quarter: viewQuarter, brief: viewBrief, town: viewTown, customers: viewCustomers, products: viewProducts, reports: viewReports, board: viewBoard })[tab](m);
   window.scrollTo(0, y);
   updateLight();
 }
+const go = t => e => { if (e) e.preventDefault(); tab = t; render(); window.scrollTo(0, 0); };
 
-// ----------------------------------------------------------------------------- town
+// ----------------------------------------------------------------------------- briefing (the first impression)
+function viewBrief(m) {
+  const I = ME.town.intel;
+  m.append(h('div', { class: 'hero card' },
+    h('div', { class: 'eyebrow' }, 'Your new role'),
+    h('h1', {}, `Area Business Manager, ${ME.town.name}`),
+    h('p', { class: 'lead' }, `From today you run Cacao Nation’s business in ${ME.town.name}: ${ME.town.customers.filter(isActive).length} stores that already buy from us, ${ME.town.customers.filter(c => !isActive(c)).length} that do not yet, six products and three rivals who want your shelf. Last quarter the town bought ${lakh(ME.startSales)} of our chocolate, out of a market of about ${lakh(I.market)}.`),
+    h('p', {}, 'You will run it for one year, played as four quarters. Nobody will tell you what to do. You will read your market, talk to your customers, decide where to put your effort, and live with the results.')));
+  const block = (icon, title, items) => h('div', { class: 'card' }, h('h3', {}, `${icon} ${title}`), h('ul', { class: 'clean' }, items.map(x => h('li', {}, x))));
+  m.append(h('div', { class: 'grid g2', style: { marginTop: '14px' } },
+    block('🧭', 'The challenges you will face', [
+      'Customers who differ: a kirana, a café and a gym want different products and respond to different activities.',
+      'Hidden demand: some owners tell you what their shoppers want, if you listen on your visits.',
+      'Rivals: ChocoZing fights on price, Velvetta on brand, and QuickBite copies whatever works for you.',
+      'A market that moves: news every quarter, a surprise mid-quarter, a new product in Q3 and a new rule in Q4.',
+      'A Regional Manager who will push you for more.',
+    ]),
+    block('🧩', 'The decisions you make each quarter', [
+      'Your target: how far above where the town started will you take sales? Safe, Stretch, Bold or Very Bold.',
+      'Your customers: up to three to grow and up to three new ones to build.',
+      'Your products: which product to lead with at each customer.',
+      'Your activities: who gets sampling, displays, schemes, events and visits; how much digital; whether to ask Head Office for support.',
+      'Your big idea: one bold, local move, with the opportunity, the actions and the outcome you expect.',
+    ]),
+    block('🎯', 'What you are expected to achieve', [
+      `Grow sales towards 2X: ${lakh(ME.startSales * 2)} a quarter by Q4.`,
+      'Keep your promises: a bold target you deliver beats a safe one, and both beat a broken one.',
+      'Earn profit, not just volume: every Cocoa Coin costs ₹4,000, and unspent coins stay in profit.',
+      'Build relationships: every customer remembers what you did, and what you did not do.',
+    ]),
+    block('🌱', 'What you will get better at', [
+      'Customer insight: spotting potential that is not obvious.',
+      'Prioritisation: choosing where effort pays, and saying no to the rest.',
+      'Commercial acumen: linking investment, activity, customer behaviour and results.',
+      'Strategic thinking: ambitious targets backed by a plan and a big idea.',
+      'Learning fast: every report tells you why; the next quarter shows whether you listened.',
+    ])));
+  m.append(h('div', { class: 'card', style: { marginTop: '14px' } }, h('h3', {}, '🔁 How a quarter works'),
+    h('div', { class: 'flow' }, [['📰', 'Read the news and last quarter’s snapshot'], ['🧩', 'Plan in six steps and lock'], ['📣', 'Your Regional Manager may ask for more'], ['⚡', 'Mid-quarter: one adjustment'], ['🎬', 'Your report: what happened and why']].map(([i, t], k) => h('div', { class: 'fstep' }, h('div', { class: 'fi' }, i), h('div', { class: 'small' }, `${k + 1}. ${t}`)))),
+    h('p', { class: 'small muted', style: { marginTop: '10px' } }, 'Your quarter score (out of 100): 60 for business results against a sensible plan for your town, 20 for target quality, 20 for smart moves (reading the news, your big idea, relationships and coins that work hard).'),
+    h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'gold', onclick: go('town') }, 'Explore my town →'), h('button', { class: 'ghost', onclick: go('customers') }, 'Meet my customers'), h('button', { class: 'ghost', onclick: go('products') }, 'Our products'))));
+}
+
+// ----------------------------------------------------------------------------- town intelligence
+function viewTown(m) {
+  const I = ME.town.intel;
+  const cagr = Math.pow(I.history.reduce((p, g) => p * (1 + g / 100), 1), 1 / 3) - 1;
+  m.append(h('div', { class: 'row', style: { marginBottom: '12px' } },
+    h('div', { class: 'grow' }, h('h1', {}, ME.town.name), h('div', { class: 'muted' }, `${ME.town.character}.`))));
+  m.append(h('div', { class: 'grid g6' }, [['Population', `${I.population} lakh`], ['Income per person', `₹${(I.income / 1000).toFixed(0)}k a year`], ['Chocolate market', `${lakh(I.market)} / qtr`], ['Our sales', `${lakh(ME.lastSales)} / qtr`], ['Our share', pct(ME.lastSales / I.market)], ['3-year growth', `~${Math.round(cagr * 100)}% a year`]].map(([l, v]) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'v', style: { fontSize: '24px' } }, v)))));
+  m.append(h('div', { class: 'grid two-col', style: { marginTop: '14px' } },
+    h('div', { class: 'card' }, h('h3', {}, 'Our business history'),
+      h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Year'), h('th', {}, 'Business growth')), I.history.map((g, i) => h('tr', {}, h('td', {}, `Year ${i + 1}`), h('td', {}, h('b', {}, `${g}%`)))), h('tr', {}, h('td', {}, '3-year CAGR'), h('td', {}, h('b', {}, `~${Math.round(cagr * 100)}%`)))),
+      h('p', { style: { marginTop: '10px' } }, I.brief)),
+    h('div', { class: 'card' }, h('h3', {}, 'Who lives here'), h('div', { class: 'small muted' }, 'Age groups (% of people)'), hbars(Object.entries(I.age).map(([k, v]) => ({ label: k, value: v, color: 'var(--s1)' })), { max: 50, fmt: v => `${v}%`, rowH: 28 }),
+      h('div', { class: 'small muted', style: { marginTop: '8px' } }, 'Shopper segments (% of chocolate buyers)'), hbars(Object.entries(I.segments).map(([k, v]) => ({ label: k, value: v, color: 'var(--s3)' })), { max: 50, fmt: v => `${v}%`, rowH: 28 }))));
+  m.append(h('div', { class: 'grid two-col', style: { marginTop: '14px' } },
+    h('div', { class: 'card' }, h('h3', {}, 'Key localities'), I.localities.map(([n, t]) => h('div', { class: 'loc' }, h('b', {}, n), h('div', { class: 'small' }, t)))),
+    h('div', { class: 'card' }, h('h3', {}, 'Market trends'), h('ul', { class: 'clean' }, I.trends.map(t => h('li', {}, t))),
+      h('h3', { style: { marginTop: '14px' } }, 'Our rivals'), META.rivals.map(r => h('div', { class: 'loc' }, h('b', {}, r.name), ' ', h('span', { class: 'pill' }, r.style), h('div', { class: 'small muted' }, r.blurb))))));
+}
+
+// ----------------------------------------------------------------------------- customers
+function relMeter(v, small) { const col = v >= 70 ? 'var(--good)' : v >= 45 ? 'var(--gold)' : v >= 25 ? 'var(--copper)' : 'var(--bad)'; return h('div', { class: `relm ${small ? 'sm' : ''}`, title: `Relationship ${v}/100` }, h('i', { style: { width: `${v}%`, background: col } }), h('span', {}, `❤ ${v}`)); }
 function custCard(c, opts = {}) {
-  const tagBadge = c.status === 'prospect' ? h('span', { class: 'pill gold badge' }, 'Prospect') : c.status === 'won' ? h('span', { class: 'pill good badge' }, 'Won ✓') : h('span', { class: 'pill teal badge' }, 'Customer');
-  return h('div', { class: `cust ${opts.sel ? 'sel' : ''} ${opts.off ? 'off' : ''}`, onclick: opts.onclick || null, title: c.profile },
+  const badge = c.status === 'prospect' ? h('span', { class: 'pill gold badge' }, 'Prospect') : c.status === 'won' ? h('span', { class: 'pill good badge' }, 'Won ✓') : h('span', { class: 'pill teal badge' }, 'Customer');
+  return h('div', { class: `cust ${opts.sel ? 'sel' : ''}`, onclick: opts.onclick || (() => custDetail(c)) },
     h('div', { class: 'shot', style: { backgroundImage: `url(${img(c.store)})` } }),
-    h('div', { class: 'face', style: { backgroundImage: `url(${img(c.face)})` } }), tagBadge,
-    opts.sel ? h('div', { class: 'tick' }, '✓ Chosen') : null,
+    h('div', { class: 'face', style: { backgroundImage: `url(${img(c.face)})` } }), badge,
+    opts.sel ? h('div', { class: 'tick' }, opts.sel) : null,
     h('div', { class: 'body' },
       h('div', { class: 'name' }, c.name),
       h('div', { class: 'meta' }, `${c.typeLabel} · ${c.owner}`),
       h('div', { class: 'small', style: { marginTop: '4px' } }, c.status === 'prospect' ? `Could buy ${lakh(c.potential)} a quarter` : `Buys ${lakh(c.lastSales)} a quarter`),
-      c.status === 'prospect' ? [h('div', { class: 'bar' }, h('i', { style: { width: `${Math.round(c.progress * 100)}%` } })), h('div', { class: 'tiny muted' }, c.progress > 0 ? `Relationship ${Math.round(c.progress * 100)}% of the way to a first order` : 'Not yet approached')] : null,
-      opts.extra || null));
+      relMeter(c.rel, true),
+      c.status === 'prospect' && c.progress > 0 ? h('div', { class: 'tiny muted' }, `${pct(c.progress)} of the way to a first order`) : null,
+      opts.onclick ? h('a', { href: '#', class: 'tiny', onclick: e => { e.preventDefault(); e.stopPropagation(); custDetail(c); } }, 'Open profile') : null));
 }
-function viewTown(m) {
-  m.append(h('div', { class: 'row', style: { marginBottom: '12px' } },
-    h('div', { class: 'grow' }, h('h1', {}, ME.town.name), h('div', { class: 'muted' }, `${ME.town.character}. Naturally invites: ${ME.town.invites}.`)),
-    h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Last quarter sales'), h('div', { class: 'v' }, lakh(ME.lastSales)))));
-  m.append(h('h3', {}, 'Customers who buy from us'), h('div', { class: 'grid g3' }, ME.town.customers.filter(isActive).map(c => custCard(c, { extra: h('div', { class: 'tiny muted', style: { marginTop: '6px' } }, c.profile) }))));
-  m.append(h('h3', { style: { marginTop: '22px' } }, 'Prospects to win'), h('div', { class: 'grid g3' }, ME.town.customers.filter(c => !isActive(c)).map(c => custCard(c, { extra: h('div', { class: 'tiny muted', style: { marginTop: '6px' } }, c.profile) }))));
-  m.append(h('h3', { style: { marginTop: '22px' } }, 'Our products'), h('div', { class: 'grid g6' }, META.products.map(p => h('div', { class: 'card', style: { padding: '8px' } }, h('img', { src: img(p.img), style: { width: '100%', borderRadius: '10px' }, alt: p.name })))));
-  m.append(h('h3', { style: { marginTop: '22px' } }, 'Our rivals'), h('div', { class: 'grid g3' }, META.rivals.map(r => h('div', { class: 'card' }, h('b', {}, r.name), ' ', h('span', { class: 'pill' }, r.style), h('div', { class: 'small muted' }, r.blurb)))));
+function custDetail(c) {
+  const v = c.visit, rv = META.rivals.find(r => r.id === c.rival);
+  const skus = Object.entries(c.skuNow || {}).filter(([, x]) => x > 0.01).sort((a, b) => b[1] - a[1]);
+  const close = () => ov.remove();
+  const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } }, h('div', { class: 'box' },
+    h('button', { class: 'ghost small x', onclick: close }, '✕'),
+    h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '16px' } },
+      h('div', { class: 'mshot', style: { backgroundImage: `url(${img(c.store)})` } }),
+      h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, `${c.typeLabel} · ${c.status === 'prospect' ? 'Prospect' : c.status === 'won' ? 'New customer' : 'Customer'}`), h('h2', { style: { margin: '2px 0' } }, c.name),
+        h('div', { class: 'row small' }, h('div', { class: 'mface', style: { backgroundImage: `url(${img(c.face)})` } }), h('span', {}, `Owner: ${c.owner}`)), h('p', { class: 'small' }, c.profile), relMeter(c.rel))),
+    h('div', { class: 'grid g6', style: { marginTop: '12px' } }, [['Visitors a day', `~${c.visitors}`], ['Average bill', `₹${c.bill}`], ['Our sales', c.status === 'prospect' ? '—' : `${lakh(c.lastSales)}/qtr`], ['Our share of its chocolate', c.status === 'prospect' ? '0%' : pct(c.ourShare)], ['Peak hours', c.peak], ['Season', c.season]].map(([l, x]) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'small', style: { fontWeight: 700, marginTop: '4px' } }, x)))),
+    h('div', { class: 'grid two-col', style: { marginTop: '12px' } },
+      h('div', { class: 'card flat' }, h('h3', {}, 'What it buys from us'), skus.length ? hbars(skus.map(([k, x]) => ({ label: SKU(k).name, value: x, color: 'var(--s1)' })), { fmt: x => lakh(x), rowH: 28 }) : h('p', { class: 'small muted' }, 'Nothing yet.'),
+        c.history.length > 1 ? h('div', { class: 'small muted' }, `Sales by quarter: ${c.history.map(x => `${x.q ? `Q${x.q}` : 'Start'} ${lakh(x.sales)}`).join(' · ')}`) : null,
+        h('p', { class: 'small', style: { marginTop: '8px' } }, `⚔️ Closest competitor: ${rv ? rv.name : c.rival} (${rv ? rv.style.toLowerCase() : ''}), which ${c.rivalPosition}.`)),
+      h('div', { class: 'card flat visit' }, h('h3', {}, `📝 Last visit (${v.when})`),
+        [['Mood', v.mood], ['What we discussed', v.discussed], ['Products that got attention', v.products], ['Customer’s response', v.response], ['Commitments', v.commitment], ['What the owner said', v.said ? `“${v.said}”` : ''], ['What we noticed in the store', v.observation]].filter(([, x]) => x).map(([l, x]) => h('div', { class: 'vrow' }, h('div', { class: 'tiny muted' }, l), h('div', { class: 'small' }, x)))))));
+  document.body.append(ov);
+}
+function viewCustomers(m) {
+  m.append(h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'My customers'),
+    h('div', { class: 'mixbtns' }, [['all', 'All'], ['active', 'Buying from us'], ['prospect', 'Prospects']].map(([k, t]) => h('button', { class: custFilter === k ? 'on' : '', onclick: () => { custFilter = k; render(); } }, t)))));
+  m.append(h('p', { class: 'muted' }, 'Open any profile: footfall, what it buys, its competitor, and notes from the last visit. The owner’s words often hint at what its shoppers want.'));
+  const list = ME.town.customers.filter(c => custFilter === 'all' || (custFilter === 'active' ? isActive(c) : !isActive(c)));
+  m.append(h('div', { class: 'grid g3' }, list.map(c => custCard(c))));
+}
+
+// ----------------------------------------------------------------------------- products
+function viewProducts(m) {
+  m.append(h('h1', {}, 'Our products in ' + ME.town.name), h('p', { class: 'muted' }, 'Prices are what shoppers pay in this town. Margin is what we keep. Growth compares last quarter with the one before.'));
+  m.append(h('div', { class: 'card', style: { overflowX: 'auto' } }, h('table', { class: 't' },
+    h('tr', {}, ['', 'Product', 'Price', 'Our margin', 'Sales last qtr', 'Share of our sales', 'Growth', 'Who buys it'].map(x => h('th', {}, x))),
+    ME.town.products.map(p => h('tr', {},
+      h('td', {}, h('img', { src: img(p.img), alt: '', style: { width: '64px', borderRadius: '8px' } })),
+      h('td', {}, h('b', {}, p.name), p.launchQuarter && ME.quarter < p.launchQuarter ? h('div', { class: 'pill gold' }, `Launches Q${p.launchQuarter}`) : null, h('div', { class: 'tiny muted' }, p.line)),
+      h('td', {}, `₹${p.price}`), h('td', {}, pct(p.margin)), h('td', {}, p.sales ? lakh(p.sales) : '—'), h('td', {}, p.sales ? pct(p.contribution) : '—'),
+      h('td', {}, p.growth == null ? '—' : h('span', { class: `pill ${p.growth >= 0 ? 'good' : 'bad'}` }, spct(p.growth))), h('td', { class: 'small' }, p.segments))))));
 }
 
 // ----------------------------------------------------------------------------- quarter
@@ -73,27 +183,42 @@ function newsRow(list) {
     h('div', { class: 'pic', style: { backgroundImage: `url(${img(n.img)})` } }),
     h('div', { class: 'txt' }, h('span', { class: `pill ${n.scope === 'town' ? 'gold' : n.scope === 'flash' ? 'dark' : ''}` }, n.scope === 'town' ? `${ME.town.name} only` : n.scope === 'flash' ? 'Flash news' : 'All towns'), h('h3', { style: { marginTop: '6px' } }, n.title), h('div', { class: 'small' }, n.text)))));
 }
+function snapshotCard(sn) {
+  const li = (arr, f) => arr.length ? h('ul', { class: 'clean small' }, arr.map(x => h('li', {}, f ? f(x) : x))) : h('div', { class: 'small muted' }, '—');
+  return h('details', { class: 'card snap', open: step === 0 ? '' : null },
+    h('summary', {}, h('b', {}, `Last quarter at a glance (Q${sn.q})`), ' ', h('span', { class: `pill ${sn.met ? 'good' : 'bad'}` }, sn.met ? `Target kept: ${spct(sn.target)} → ${spct(sn.achieved)}` : `Target missed: ${spct(sn.target)} → ${spct(sn.achieved)}`), ' ', h('span', { class: 'pill' }, `Sales ${lakh(sn.sales)}`), ' ', h('span', { class: 'pill' }, `Score ${Math.round(sn.score)}`)),
+    !sn.credible ? h('div', { class: 'rm' }, '🏢 Head Office noticed the missed target: this quarter your extra budget is halved and HO support is not available. Deliver this quarter to win back their trust.') : null,
+    h('div', { class: 'grid g3', style: { marginTop: '10px' } },
+      h('div', {}, h('div', { class: 'tiny muted' }, 'Customers that grew'), li(sn.up, x => `${x.name}: ${lakh(x.prev)} → ${lakh(x.sales)}`), sn.wins.length ? h('div', { class: 'small' }, `🤝 Won: ${sn.wins.join(', ')}`) : null),
+      h('div', {}, h('div', { class: 'tiny muted' }, 'Customers that declined'), li(sn.down, x => `${x.name}: ${lakh(x.prev)} → ${lakh(x.sales)}`)),
+      h('div', {}, h('div', { class: 'tiny muted' }, 'Products'), li(sn.skus, x => `${x.name}: ${lakh(x.sales)}${x.growth == null ? '' : ` (${spct(x.growth)})`}`)),
+      h('div', {}, h('div', { class: 'tiny muted' }, 'Relationships'), li([...sn.relUp.map(x => `▲ ${x}`), ...sn.relDown.map(x => `▼ ${x}`)])),
+      h('div', {}, h('div', { class: 'tiny muted' }, 'Activities and what they did'), li(sn.activities, x => `${x.verdict === 'good' ? '✓' : x.verdict === 'bad' ? '✗' : '•'} ${x.name}: ${x.learning}`)),
+      h('div', {}, h('div', { class: 'tiny muted' }, 'Competitors and open opportunities'), li([...sn.competitor.map(x => `⚔️ ${x}`), ...sn.pending.map(x => `⏳ ${x}`)]))));
+}
 function viewQuarter(m) {
   if (!ME.quarter) {
-    m.append(h('div', { class: 'card' }, h('h1', {}, `Welcome to ${ME.town.name}`), h('p', {}, `${ME.town.character}. You will run Cacao Nation's business here for one year, played as four quarters.`),
-      h('p', {}, 'Each quarter your team sets a target, chooses customers, sets the product mix, spends Cocoa Coins (bold targets earn more of them) and adds one big idea. The big challenge: end the year selling 2X what your town sells today. Look around ', h('a', { href: '#', onclick: e => { e.preventDefault(); tab = 'town'; render(); } }, 'your town'), ' while you wait for the facilitator to start Quarter 1.')));
+    m.append(h('div', { class: 'card hero' }, h('div', { class: 'eyebrow' }, 'Before the game starts'), h('h1', {}, `Welcome, ${ME.me}`),
+      h('p', { class: 'lead' }, `You are the new Area Business Manager for ${ME.town.name}. Use this time to learn your market: the facilitator will open Quarter 1 soon.`),
+      h('div', { class: 'row' }, h('button', { class: 'gold', onclick: go('brief') }, 'Read my briefing'), h('button', { class: 'ghost', onclick: go('town') }, 'My town'), h('button', { class: 'ghost', onclick: go('customers') }, 'My customers'), h('button', { class: 'ghost', onclick: go('products') }, 'Products'))));
     return;
   }
   const phase = ME.phase;
-  m.append(h('div', { class: 'row' }, h('h1', { class: 'grow' }, `Quarter ${ME.quarter}`), h('span', { class: 'pill dark' }, { decide: 'Decide', pulse: 'Mid-quarter pulse', review: 'Results being prepared', published: 'Report ready' }[phase] || phase)));
-  if (phase === 'decide' && !ME.locked && step > 0) m.append(h('div', { class: 'row', style: { gap: '8px' } }, h('b', { class: 'small' }, 'News:'), ME.news.map(n => h('span', { class: 'pill', title: n.text, style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h('img', { src: img(n.img), style: { width: '22px', height: '22px', borderRadius: '50%', objectFit: 'cover' } }), n.title))));
-  else m.append(h('h3', {}, 'This quarter’s news'), newsRow(ME.news));
-  if (ME.copiedActivity) m.append(h('p', { class: 'pill bad', style: { marginTop: '10px' } }, `QuickBite is now copying your ${META.activities.find(a => a.id === ME.copiedActivity).name}.`));
-  m.append(h('div', { style: { height: '18px' } }));
+  m.append(h('div', { class: 'row' }, h('h1', { class: 'grow' }, `Quarter ${ME.quarter}`), h('span', { class: 'pill dark' }, { decide: 'Plan', pulse: 'Mid-quarter pulse', review: 'Results being prepared', published: 'Report ready' }[phase] || phase)));
+  if (ME.snapshot && phase === 'decide') m.append(snapshotCard(ME.snapshot));
+  if (phase === 'decide' && !ME.locked && step > 0) m.append(h('div', { class: 'row', style: { gap: '8px', margin: '8px 0' } }, h('b', { class: 'small' }, 'News:'), ME.news.map(n => h('span', { class: 'pill', title: n.text, style: { display: 'inline-flex', alignItems: 'center', gap: '6px' } }, h('img', { src: img(n.img), style: { width: '22px', height: '22px', borderRadius: '50%', objectFit: 'cover' } }), n.title))));
+  else m.append(h('h3', { style: { marginTop: '10px' } }, 'This quarter’s news'), newsRow(ME.news));
+  if (ME.copiedActivity) m.append(h('p', { class: 'pill bad', style: { marginTop: '10px' } }, `QuickBite is now copying your ${ACT(ME.copiedActivity).name}.`));
+  m.append(h('div', { style: { height: '14px' } }));
   if (phase === 'decide' && ME.challenge && ME.challenge.status === 'open') challengeCard(m);
-  if (phase === 'decide' && !ME.locked && ME.challenge && ME.challenge.status === 'accepted') m.append(h('div', { class: 'card challenge', style: { marginBottom: '14px' } }, h('b', {}, `📣 You accepted +${ME.challenge.ask}%. `), `Your budget is now ${budget(ME.challenge.ask)} coins: spend them on the Cocoa Coins step, then lock again.`));
+  if (phase === 'decide' && !ME.locked && ME.challenge && ME.challenge.status === 'accepted') m.append(h('div', { class: 'card challenge', style: { marginBottom: '14px' } }, h('b', {}, `📣 You accepted +${ME.challenge.ask}%. `), `Your budget is now ${budget(ME.challenge.ask)} coins: use them on the Activities step, then lock again.`));
   if (phase === 'decide' && !ME.locked) return wizard(m);
   if (phase === 'decide' && ME.locked) return lockedView(m);
   if (phase === 'pulse') return pulseView(m);
-  if (phase === 'review') return m.append(h('div', { class: 'card' }, h('h2', {}, 'The quarter is closed'), h('p', {}, 'The facilitator is preparing your report. Talk as a team: what do you expect to see?')));
+  if (phase === 'review') return m.append(h('div', { class: 'card' }, h('h2', {}, 'The quarter is closed'), h('p', {}, 'The facilitator is preparing your report. While you wait: what do you expect it to say, and why?')));
   if (phase === 'published') {
     const r = ME.reports.find(x => x.q === ME.quarter);
-    return m.append(h('div', { class: 'card', style: { textAlign: 'center', padding: '40px' } }, h('h2', {}, r ? r.headline : 'Your report is ready'), h('p', { class: 'muted' }, 'Watch it together. Sound on, or read the captions.'), h('a', { class: 'btn gold', href: `/show.html?kind=quarter&q=${ME.quarter}` }, '▶ Play my quarter')));
+    return m.append(h('div', { class: 'card', style: { textAlign: 'center', padding: '40px' } }, h('h2', {}, r ? r.headline : 'Your report is ready'), h('p', { class: 'muted' }, 'Watch it, then read the report card below the video: it explains why each result happened.'), h('a', { class: 'btn gold', href: `/show.html?kind=quarter&q=${ME.quarter}` }, '▶ Play my quarter')));
   }
 }
 
@@ -103,128 +228,141 @@ function challengeCard(m) {
   const why = h('textarea', { placeholder: 'Why is your current target the right one? (one sentence)', style: { minHeight: '60px' } });
   m.append(h('div', { class: 'card challenge', style: { marginBottom: '16px' } },
     h('div', { class: 'row' }, h('div', { style: { fontSize: '40px' } }, '📣'), h('div', { class: 'grow' }, h('h2', { style: { margin: 0 } }, 'Your Regional Manager is on the line'),
-      h('p', { style: { margin: '4px 0 0' } }, c.note || `“+${now}%? I think this team can do more. Can you commit to +${c.ask}%?”`))),
+      h('p', { style: { margin: '4px 0 0' } }, c.note || `“+${now}%? I think you can do more. Can you commit to +${c.ask}%?”`))),
     h('div', { class: 'grid g2', style: { marginTop: '12px' } },
-      h('div', { class: 'coachbox good' }, h('b', {}, `Accept +${c.ask}%`), h('p', { class: 'small' }, `Your budget grows from ${budget(now)} to ${budget(c.ask)} Cocoa Coins. Your plan unlocks so you can spend them, then you lock again. Miss the bigger target and you lose target points.`),
-        h('button', { class: 'gold', onclick: async () => { try { const r = await api('POST', '/api/challenge', { accept: true }); D = { ...(ME.locked ? ME.locked.decision : D), target: r.ask, _q: ME.quarter }; saveDraft(); step = 3; toast(`Target is now +${r.ask}%. Spend your ${budget(r.ask)} coins.`); await load(); } catch (e) { toast(e.message, true); } } }, `Accept +${c.ask}%`)),
+      h('div', { class: 'coachbox good' }, h('b', {}, `Accept +${c.ask}% (${bandOf(c.ask).label})`), h('p', { class: 'small' }, `Your budget grows from ${budget(now)} to ${budget(c.ask)} Cocoa Coins. Your plan unlocks so you can use them, then you lock again. Miss the bigger target and you lose target points.`),
+        h('button', { class: 'gold', onclick: async () => { try { const r = await api('POST', '/api/challenge', { accept: true }); D = { ...blankDraft(), ...(ME.locked ? ME.locked.decision : D), target: r.ask, _q: ME.quarter }; saveDraft(); step = 3; toast(`Target is now +${r.ask}%. Use your ${budget(r.ask)} coins.`); await load(); } catch (e) { toast(e.message, true); } } }, `Accept +${c.ask}%`)),
       h('div', { class: 'coachbox' }, h('b', {}, 'Push back'), h('p', { class: 'small' }, 'Keep your plan. A good manager can say no, with a reason.'), why,
         h('button', { class: 'ghost', style: { marginTop: '8px' }, onclick: async () => { try { await api('POST', '/api/challenge', { accept: false, reason: why.value }); toast('Your manager has your answer.'); await load(); } catch (e) { toast(e.message, true); } } }, 'Send my reason')))));
 }
 
 function lockedView(m) {
-  m.append(h('div', { class: 'card' }, h('h2', {}, '🔒 Decision locked'), h('p', {}, `Locked by ${ME.locked.by}. You can unlock to change it until the facilitator closes the quarter.`), summary(ME.locked.decision),
-    h('div', { class: 'row', style: { marginTop: '12px' } }, h('button', { class: 'ghost', onclick: async () => { if (!confirm('Unlock the team decision?')) return; await api('POST', '/api/unlock'); D = { ...ME.locked.decision, _q: ME.quarter }; saveDraft(); await load(); } }, 'Unlock and edit'))));
+  m.append(h('div', { class: 'card' }, h('h2', {}, '🔒 Plan locked'), h('p', {}, 'You can unlock and change it until the facilitator closes the quarter.'), summary(ME.locked.decision),
+    h('div', { class: 'row', style: { marginTop: '12px' } }, h('button', { class: 'ghost', onclick: async () => { if (!confirm('Unlock your plan?')) return; await api('POST', '/api/unlock'); D = { ...blankDraft(), ...ME.locked.decision, _q: ME.quarter }; saveDraft(); await load(); } }, 'Unlock and edit'))));
 }
 
 function wizard(m) {
   const nav = h('div', { class: 'steps' }, STEPS.map((t, i) => h('button', { class: `${i === step ? 'on' : ''} ${doneStep(i) ? 'done' : ''}`, onclick: () => { step = i; render(); window.scrollTo(0, 0); } }, `${i + 1}. ${t}`)));
   const body = h('div');
   m.append(nav, body);
-  [stepTarget, stepCustomers, stepMix, stepCoins, stepIdea, stepReview][step](body);
+  [stepTarget, stepCustomers, stepProducts, stepActivities, stepIdea, stepReview][step](body);
+  const b = budget(D.target), sp = spent();
   m.append(h('div', { class: 'sticky-sum row' },
     step > 0 ? h('button', { class: 'ghost', onclick: () => { step--; render(); window.scrollTo(0, 0); } }, '← Back') : null,
-    h('div', { class: 'grow small muted' }, `Target ${spct(D.target / 100)} · ${D.focus.length} customers · ${coinsUsed()}/${budget(D.target)} coins`),
+    h('div', { class: 'grow small muted' }, `Target ${spct(D.target / 100)} (${bandOf(D.target).label}) · grow ${D.grow.length}, build ${D.build.length} · ${sp}/${b} coins${D.ho ? ' · HO support' : ''}`),
     step < 5 ? h('button', { class: 'gold', onclick: () => { step++; render(); window.scrollTo(0, 0); } }, 'Next →') : null));
-  if (ME.proposals.length) m.append(h('div', { class: 'card', style: { marginTop: '16px' } }, h('h3', {}, 'Proposals from your team'), ME.proposals.map(p => h('div', { class: 'row', style: { borderTop: '1px solid var(--line)', padding: '8px 0' } },
-    h('div', { class: 'grow' }, h('b', {}, p.by), h('span', { class: 'small muted' }, ` · target ${spct(p.decision.target / 100)} · ${p.decision.focus.map(id => cust(id)?.name).join(', ')}`)),
-    h('button', { class: 'ghost small', onclick: () => { D = { ...p.decision, _q: ME.quarter }; saveDraft(); toast(`Loaded ${p.by}'s proposal`); render(); } }, 'Load')))));
 }
-const coinsUsed = () => Object.values(D.coins).reduce((a, b) => a + (Number(b) || 0), 0);
-function doneStep(i) { return [D.target >= 0, D.focus.length > 0, D.focus.length && D.focus.every(id => D.mix[id]), coinsUsed() === budget(D.target), D.idea.trim().length > 10, false][i]; }
+function doneStep(i) { return [true, focus().length > 0, focus().length > 0 && focus().every(id => D.lead[id]), spent() > 0 && spent() <= budget(D.target), D.idea.trim().length > 10, false][i]; }
 
 function stepTarget(b) {
-  const moodOf = t => t < 5 ? ['Safe', 'Below the town’s natural growth. Easy to hit, but it shows little ambition.'] : t <= 20 ? ['Stretch', 'Above natural growth. This is where the best targets usually sit.'] : t <= 30 ? ['Bold', 'Ambitious. Make sure your customers and coins can really deliver it.'] : ['Very bold', 'Only a strong plan and some luck from the news gets you here.'];
-  const big = h('div', { class: 'big' }), tgt = h('div', { class: 'serif', style: { fontSize: '28px' } }), pill = h('span', { class: 'pill gold' }), line = h('span');
-  const coinsEl = h('div', { class: 'serif', style: { fontSize: '28px', color: 'var(--teal)' } }), road = h('div', { class: 'small' }), roadBar = h('i'), mark = h('i', { class: 'mk' });
+  const nowCum = ME.cumulative, pills = h('div'), big = h('div', { class: 'big' }), tgt = h('div', { class: 'serif', style: { fontSize: '28px' } }), jumpEl = h('div', { class: 'serif', style: { fontSize: '28px' } });
+  const coinsEl = h('div', { class: 'serif', style: { fontSize: '28px', color: 'var(--teal)' } }), bandBox = h('div', { class: 'bandbox' }), road = h('div', { class: 'small' }), roadBar = h('i'), mark = h('i', { class: 'mk' }), hoNote = h('div', { class: 'small' });
   const paint = () => {
-    big.textContent = spct(D.target / 100); tgt.textContent = lakh(ME.lastSales * (1 + D.target / 100)); const m = moodOf(D.target); pill.textContent = m[0]; line.textContent = ' ' + m[1];
-    coinsEl.textContent = `${budget(D.target)} coins`;
-    const goal = ME.startSales * 2, now = ME.lastSales, aim = ME.lastSales * (1 + D.target / 100);
-    roadBar.style.width = pct(Math.min(1, aim / goal)); mark.style.left = pct(Math.min(1, now / goal));
-    road.textContent = `Road to 2X: today ${lakh(now)} · this target takes you to ${lakh(aim)} · 2X is ${lakh(goal)} a quarter by Q4.`;
+    const t = D.target, band = bandOf(t), aim = ME.startSales * (1 + t / 100), j = jumpFor(t);
+    big.textContent = spct(t / 100); tgt.textContent = lakh(aim); jumpEl.textContent = spct(j); coinsEl.textContent = `${budget(t)} coins`;
+    bandBox.style.background = BAND_COLOR[band.id]; bandBox.replaceChildren(h('b', {}, band.label), ' ', band.line, t >= 25 ? h('div', { class: 'small', style: { marginTop: '4px' } }, '👏 Ambition noted. Now make sure your customers, products and activities can carry it.') : null);
+    const goal = ME.startSales * 2; roadBar.style.width = pct(Math.min(1, aim / goal)); mark.style.left = pct(Math.min(1, ME.lastSalesExact / goal));
+    road.textContent = `Road to 2X: today ${lakh(ME.lastSalesExact)} · this target takes you to ${lakh(aim)} · 2X is ${lakh(goal)} a quarter.`;
+    hoNote.textContent = !ME.credible ? '🏢 Head Office support is not available this quarter (last target missed by more than 5%).' : j >= META.hoMinJump ? '🏢 This target qualifies for Head Office support (step 4).' : `🏢 Head Office backs plans that promise at least +${Math.round(META.hoMinJump * 100)}% over last quarter.`;
   };
-  if (D.coins && Object.values(D.coins).reduce((a, x) => a + x, 0) > budget(D.target)) { /* coins are re-checked on the coins step */ }
   paint();
-  b.append(h('div', { class: 'card' }, h('h2', {}, '1. Set our target'), h('p', { class: 'muted' }, `Last quarter your town sold ${lakh(ME.lastSales)}. The town grows about ${pct(ME.naturalGrowth)} a quarter on its own. How much growth will you commit to?`),
-    h('div', { class: 'row', style: { gap: '28px' } }, big, h('div', {}, h('div', { class: 'small muted' }, 'Target sales'), tgt), h('div', {}, h('div', { class: 'small muted' }, 'Budget you earn'), coinsEl)),
-    h('input', { type: 'range', class: 'slider', min: 0, max: 40, step: 1, value: D.target, 'aria-label': 'Target growth', oninput: e => { D.target = Number(e.target.value); saveDraft(); paint(); } }),
-    h('div', { class: 'row small muted' }, h('span', { class: 'grow' }, '+0%'), h('span', {}, '+40%')),
-    h('p', {}, pill, line),
-    h('div', { class: 'road' }, h('div', { class: 'roadbar' }, roadBar, mark), road),
-    h('p', { class: 'small muted' }, 'Bold targets get backing: up to +14% → 100 coins, +15% → 115, +20% → 130, +25% → 145, +30% or more → 160. But a target is a promise: miss it and you lose target points.')));
+  pills.append(...META.targetBands.map(x => h('span', { class: 'bandpill', style: { background: BAND_COLOR[x.id] } }, `${x.label} ${x.id === 'safe' ? '0–20%' : x.id === 'stretch' ? '20–40%' : x.id === 'bold' ? '40–60%' : '60%+'}`)));
+  b.append(h('div', { class: 'card' }, h('h2', {}, '1. Set your target'),
+    h('p', { class: 'muted' }, `Targets are measured against where the town started: ${lakh(ME.startSales)} a quarter before the game. ${ME.quarter > 1 ? `You are now at ${spct(nowCum)} (${lakh(ME.lastSalesExact)} last quarter).` : ''} +100% is 2X.`),
+    pills,
+    h('div', { class: 'row', style: { gap: '28px', marginTop: '10px' } }, big, h('div', {}, h('div', { class: 'small muted' }, 'Sales this quarter'), tgt), h('div', {}, h('div', { class: 'small muted' }, 'Jump over last quarter'), jumpEl), h('div', {}, h('div', { class: 'small muted' }, 'Budget you earn'), coinsEl)),
+    h('input', { type: 'range', class: 'slider', min: 0, max: META.targetMax, step: 1, value: D.target, 'aria-label': 'Target growth', oninput: e => { D.target = Number(e.target.value); saveDraft(); paint(); } }),
+    h('div', { class: 'row small muted' }, h('span', { class: 'grow' }, '+0%'), h('span', { class: 'grow', style: { textAlign: 'center' } }, '+100% = 2X'), h('span', {}, `+${META.targetMax}%`)),
+    bandBox,
+    h('div', { class: 'road' }, h('div', { class: 'roadbar' }, roadBar, mark), road), hoNote,
+    h('p', { class: 'small muted' }, 'Bold plans get backing: the bigger the jump you promise over last quarter, the bigger your Cocoa Coin budget (up to 200). A target is a promise: miss it and you lose target points, and miss it by more than 5% and Head Office trims next quarter’s backing.')));
 }
 
 function stepCustomers(b) {
-  const act = D.focus.filter(id => isActive(cust(id))).length, pro = D.focus.length - act;
-  const toggle = c => {
-    if (D.focus.includes(c.id)) { D.focus = D.focus.filter(x => x !== c.id); delete D.mix[c.id]; D.nourish = D.nourish.filter(x => x !== c.id); }
-    else { if (isActive(c) ? act >= 3 : pro >= 2) return toast(isActive(c) ? 'At most 3 existing customers.' : 'At most 2 prospects.', true); D.focus.push(c.id); D.mix[c.id] = D.mix[c.id] || 'balanced'; }
+  const toggle = (c, group) => {
+    const L = D[group];
+    if (L.includes(c.id)) { D[group] = L.filter(x => x !== c.id); delete D.lead[c.id]; for (const a of META.customerActs) D.acts[a] = D.acts[a].filter(x => x !== c.id); }
+    else { if (L.length >= 3) return toast(`At most 3 customers to ${group}.`, true); L.push(c.id); D.lead[c.id] = D.lead[c.id] || 'range'; }
     saveDraft(); render();
   };
-  b.append(h('div', { class: 'card' }, h('h2', {}, '2. Choose our customers'), h('p', { class: 'muted' }, 'Pick up to 3 customers to grow and up to 2 prospects to win. Effort spread across more customers is thinner. Hover a card to read the profile.'),
-    h('div', { class: 'row' }, h('span', { class: 'pill teal' }, `Existing: ${act}/3`), h('span', { class: 'pill gold' }, `Prospects: ${pro}/2`))));
-  b.append(h('h3', { style: { marginTop: '14px' } }, 'Grow existing customers'), h('div', { class: 'grid g3' }, ME.town.customers.filter(isActive).map(c => custCard(c, { sel: D.focus.includes(c.id), onclick: () => toggle(c) }))));
-  b.append(h('h3', { style: { marginTop: '14px' } }, 'Win new customers'), h('div', { class: 'grid g3' }, ME.town.customers.filter(c => !isActive(c)).map(c => custCard(c, { sel: D.focus.includes(c.id), onclick: () => toggle(c) }))));
+  b.append(h('div', { class: 'card' }, h('h2', {}, '2. Prioritise your customers'), h('p', { class: 'muted' }, 'Choose up to 3 customers to GROW (they already buy from us) and up to 3 prospects to BUILD (new business). Customers you leave out get no attention this quarter, and they notice.'),
+    h('div', { class: 'row' }, h('span', { class: 'pill teal' }, `Grow: ${D.grow.length}/3`), h('span', { class: 'pill gold' }, `Build: ${D.build.length}/3`))));
+  b.append(h('h3', { style: { marginTop: '14px' } }, '📈 Grow existing business'), h('div', { class: 'grid g3' }, ME.town.customers.filter(isActive).map(c => custCard(c, { sel: D.grow.includes(c.id) ? '✓ Grow' : null, onclick: () => toggle(c, 'grow') }))));
+  b.append(h('h3', { style: { marginTop: '14px' } }, '🌱 Build new business'), h('div', { class: 'grid g3' }, ME.town.customers.filter(c => !isActive(c)).map(c => custCard(c, { sel: D.build.includes(c.id) ? '✓ Build' : null, onclick: () => toggle(c, 'build') }))));
 }
 
-function stepMix(b) {
-  const card = h('div', { class: 'card' }, h('h2', {}, '3. Set the product mix'), h('p', { class: 'muted' }, 'For each chosen customer: push everyday products (volume), premium products (value), or a balance. Each store has shoppers who prefer one or the other.'),
-    h('div', { class: 'row', style: { gap: '8px' } }, META.products.filter(p => p.kind !== 'new').map(p => h('img', { src: img(p.img), alt: p.name, style: { width: '110px', borderRadius: '8px' } }))));
-  b.append(card);
-  if (!D.focus.length) return b.append(h('p', { class: 'card' }, 'Choose customers first.'));
-  b.append(h('div', { class: 'grid g2', style: { marginTop: '14px' } }, D.focus.map(id => {
-    const c = cust(id);
-    return h('div', { class: 'card row', style: { alignItems: 'flex-start' } },
-      h('div', { style: { width: '90px', height: '90px', borderRadius: '12px', backgroundImage: `url(${img(c.store)})`, backgroundSize: 'cover', flex: 'none' } }),
-      h('div', { class: 'grow' }, h('b', {}, c.name), h('div', { class: 'tiny muted' }, c.profile),
-        h('div', { class: 'mixbtns', style: { marginTop: '8px' } }, Object.entries(META.mixes).map(([k, v]) => h('button', { class: D.mix[id] === k ? 'on' : '', onclick: () => { D.mix[id] = k; saveDraft(); render(); } }, v.name)))));
+function stepProducts(b) {
+  b.append(h('div', { class: 'card' }, h('h2', {}, '3. Choose what to lead with'), h('p', { class: 'muted' }, 'For each chosen customer, pick the product you will push. The full range is safe; the right single product, where shoppers want it, can open new sales. Read what the owner told you.')));
+  if (!focus().length) return b.append(h('p', { class: 'card' }, 'Choose customers first.'));
+  const opts = [{ id: 'range', name: 'Full range' }, ...skuAvail(ME.quarter)];
+  b.append(h('div', { class: 'grid g2', style: { marginTop: '14px' } }, focus().map(id => {
+    const c = cust(id), top = Object.entries(c.skuNow || {}).sort((a, x) => x[1] - a[1]).slice(0, 3).filter(x => x[1] > 0.01);
+    return h('div', { class: 'card' },
+      h('div', { class: 'row', style: { alignItems: 'flex-start' } }, h('div', { class: 'thumb', style: { backgroundImage: `url(${img(c.store)})` } }),
+        h('div', { class: 'grow' }, h('b', {}, c.name), h('div', { class: 'tiny muted' }, `${c.typeLabel} · ${D.grow.includes(id) ? 'Grow' : 'Build'}`),
+          h('div', { class: 'small', style: { marginTop: '4px' } }, top.length ? `Buys now: ${top.map(([k, x]) => `${SKU(k).name} ${lakh(x)}`).join(', ')}` : 'Does not buy from us yet.'),
+          h('div', { class: 'small note' }, `📝 ${c.visit.said ? `“${c.visit.said}” · ` : ''}${c.visit.observation}`))),
+      h('div', { class: 'mixbtns', style: { marginTop: '8px' } }, opts.map(o => h('button', { class: D.lead[id] === o.id ? 'on' : '', title: o.segments || 'A bit of everything', onclick: () => { D.lead[id] = o.id; saveDraft(); render(); } }, o.price ? `${o.name} · ₹${ME.town.products.find(p => p.id === o.id).price}` : o.name))));
   })));
-  if (ME.quarter >= 3) {
-    const nourishable = ME.town.customers.filter(isActive);
-    b.append(h('div', { class: 'card', style: { marginTop: '14px' } }, h('div', { class: 'row' }, h('img', { src: img('products/nourish-cacao.jpg'), style: { width: '120px', borderRadius: '10px' } }),
-      h('div', { class: 'grow' }, h('h3', {}, 'New: Nourish Cacao'), h('p', { class: 'small' }, 'The company has launched a healthy cocoa snack bar. Choose up to 3 of your current customers to get it first.'))),
-      h('div', { class: 'mixbtns' }, nourishable.map(c => h('button', { class: D.nourish.includes(c.id) ? 'on' : '', onclick: () => { if (D.nourish.includes(c.id)) D.nourish = D.nourish.filter(x => x !== c.id); else if (D.nourish.length < 3) D.nourish.push(c.id); else return toast('At most 3 stores.', true); saveDraft(); render(); } }, c.name)))));
-  }
 }
 
-function fatigueFor(a) { const f = D.focus.map(id => (cust(id).fatigue || {})[a] || 0); return f.length ? Math.max(...f) : 0; }
-function stepCoins(b) {
-  const used = coinsUsed();
-  b.append(h('div', { class: 'card' }, h('h2', {}, '4. Plan the engagement'), h('p', { class: 'muted' }, `Split ${budget(D.target)} Cocoa Coins across six activities. (Your +${D.target}% target earns ${budget(D.target)} coins: bigger targets get bigger budgets.)` + ' ' + ' Each store responds to some activities more than others, and every activity wears out if you repeat it at the same stores.'),
-    h('div', { class: 'row' }, h('div', { class: 'big', style: { color: used === budget(D.target) ? 'var(--good)' : 'var(--copper)' } }, `${used}`), h('div', { class: 'muted' }, `/ ${budget(D.target)} coins spent`), h('div', { class: 'grow' }), h('button', { class: 'ghost small', onclick: () => { META.activities.forEach(a => { D.coins[a.id] = 0; }); saveDraft(); render(); } }, 'Clear'))));
-  b.append(h('div', { class: 'grid g3', style: { marginTop: '14px' } }, META.activities.map(a => {
-    const f = fatigueFor(a.id); const copied = ME.copiedActivity === a.id;
-    const set = v => { D.coins[a.id] = Math.max(0, Math.min(budget(D.target), v)); saveDraft(); render(); };
-    return h('div', { class: 'card coin' }, a.img ? h('div', { class: 'pic', style: { backgroundImage: `url(${img(a.img)})` } }) : h('div', { class: 'ico' }, a.icon),
-      h('b', {}, a.name), copied ? h('div', { class: 'pill bad' }, 'Copied by QuickBite') : null, h('div', { class: 'tiny muted', style: { minHeight: '34px' } }, a.blurb),
-      h('div', { class: 'row', style: { justifyContent: 'center' } }, h('button', { class: 'ghost small', onclick: () => set((D.coins[a.id] || 0) - 5) }, '−5'), h('div', { class: 'val' }, D.coins[a.id] || 0), h('button', { class: 'ghost small', onclick: () => set((D.coins[a.id] || 0) + Math.max(0, Math.min(5, budget(D.target) - used))) }, '+5')),
-      h('div', { class: 'tiny muted', style: { textAlign: 'left' } }, `Wear-out at your chosen stores: ${pct(f)}`), h('div', { class: 'meter' }, h('i', { style: { width: pct(f) } })));
-  })));
+function stepActivities(b) {
+  const B = budget(D.target), sp = spent(), F = focus();
+  b.append(h('div', { class: 'card' }, h('h2', {}, '4. Plan your activities'),
+    h('p', { class: 'muted' }, `Decide who gets what. Each tick costs coins for that customer. Your ${bandOf(D.target).label.toLowerCase()} target earns ${B} Cocoa Coins. You do not have to spend them all: every unspent coin stays in your profit (₹4,000 each). Coins work best where the store’s shoppers respond to the activity.`),
+    h('div', { class: 'row' }, h('div', { class: 'big', style: { color: sp > B ? 'var(--bad)' : 'var(--teal)' } }, `${sp}`), h('div', { class: 'muted' }, `/ ${B} coins used`), h('div', { class: 'grow' }), h('div', { class: 'meter', style: { width: '40%' } }, h('i', { style: { width: pct(Math.min(1, sp / B)), background: sp > B ? 'var(--bad)' : '' } }))),
+    sp > B ? h('div', { class: 'pill bad' }, `Over budget by ${sp - B} coins: untick something.`) : null));
+  if (!F.length) return b.append(h('p', { class: 'card' }, 'Choose customers first.'));
+  const acts = META.customerActs.map(ACT);
+  b.append(h('div', { class: 'card', style: { marginTop: '14px', overflowX: 'auto' } }, h('table', { class: 't matrix' },
+    h('tr', {}, h('th', {}, 'Customer'), acts.map(a => h('th', { title: a.blurb }, h('div', {}, `${a.icon} ${a.name}`), h('div', { class: 'tiny muted' }, `${a.cost} coins`), ME.copiedActivity === a.id ? h('div', { class: 'pill bad' }, 'Copied') : null))),
+    F.map(id => { const c = cust(id); return h('tr', {},
+      h('td', {}, h('b', {}, c.name), h('div', { class: 'tiny muted' }, `${c.typeLabel} · ${D.grow.includes(id) ? 'Grow' : 'Build'} · ${SKU(D.lead[id] || 'range').name}`), relMeter(c.rel, true)),
+      acts.map(a => { const on = D.acts[a.id].includes(id), tired = (c.fatigue || {})[a.id] || 0;
+        return h('td', { class: `cell ${on ? 'on' : ''}`, onclick: () => { D.acts[a.id] = on ? D.acts[a.id].filter(x => x !== id) : [...D.acts[a.id], id]; saveDraft(); render(); } },
+          h('span', { class: 'box' }, on ? '✓' : ''), tired >= 0.3 ? h('div', { class: 'tiny', style: { color: 'var(--copper)' } }, `tired ${pct(tired)}`) : null); })); }))));
+  b.append(h('div', { class: 'grid two-col', style: { marginTop: '14px' } },
+    h('div', { class: 'card' }, h('h3', {}, '📱 Digital (whole town)'), h('p', { class: 'small muted' }, 'Social posts, WhatsApp groups and delivery apps reach every store’s shoppers, strongest where shoppers are young and online.'),
+      h('div', { class: 'mixbtns' }, META.digitalLevels.map(l => h('button', { class: D.digital === l.level ? 'on' : '', onclick: () => { D.digital = l.level; saveDraft(); render(); } }, `${l.name}${l.coins ? ` · ${l.coins} coins` : ''}`)))),
+    hoCard()));
+}
+function hoCard() {
+  const ok = ME.credible && jumpFor(D.target) >= META.hoMinJump;
+  return h('div', { class: 'card' }, h('h3', {}, '🏢 Head Office support (optional, one per quarter)'),
+    h('p', { class: 'small muted' }, ok ? 'HO pays for it, but charges the cost to your profit. Ask only when it fits your plan.' : !ME.credible ? 'Not available this quarter: you missed last quarter’s target by more than 5%.' : `Available when your target promises at least +${Math.round(META.hoMinJump * 100)}% over last quarter.`),
+    h('div', { class: 'grid', style: { gap: '8px' } }, [{ id: '', name: 'No support', icon: '—', what: 'Keep the profit.', when: '' }, ...META.hoSupport].map(o => h('div', { class: `ho ${D.ho === o.id ? 'on' : ''} ${!ok && o.id ? 'off' : ''}`, onclick: () => { if (!ok && o.id) return toast('Head Office support is not available for this plan.', true); D.ho = o.id; saveDraft(); render(); } },
+      h('div', { class: 'row' }, h('b', { class: 'grow' }, `${o.icon} ${o.name}`), o.cost ? h('span', { class: 'pill' }, `${lakh(o.cost)} from profit`) : null), h('div', { class: 'small' }, o.what), o.when ? h('div', { class: 'tiny muted' }, o.when) : null))));
 }
 
 function stepIdea(b) {
-  b.append(h('div', { class: 'card' }, h('h2', {}, '5. Our big idea'), h('p', { class: 'muted' }, 'One idea that goes beyond the obvious. Be specific: who, where, what happens.'),
-    h('textarea', { maxlength: 1500, placeholder: 'Our idea this quarter…', oninput: e => { D.idea = e.target.value; saveDraft(); } }, D.idea)));
+  const f = (k, label, ph, rows) => h('div', {}, h('label', {}, label), h('textarea', { maxlength: k === 'idea' ? 1500 : 400, placeholder: ph, style: { minHeight: rows }, oninput: e => { D[k] = e.target.value; saveDraft(); } }, D[k] || ''));
+  b.append(h('div', { class: 'card' }, h('h2', {}, '5. Your big idea'), h('p', { class: 'muted' }, 'One move that goes beyond routine: local, specific, timely. Your report will come back to it: what you intended, what you did, and what happened.'),
+    f('idea', 'The idea', 'Our idea this quarter…', '90px'),
+    h('div', { class: 'grid g3' }, f('ideaWhy', 'The opportunity', 'Which shoppers, place or moment?', '70px'), f('ideaHow', 'The actions', 'Which activities and customers carry it?', '70px'), f('ideaGoal', 'The outcome you expect', 'What will be different if it works?', '70px')),
+    h('p', { class: 'small muted' }, 'An idea with no matching activity in your plan delivers only half its value.')));
 }
 
 function summary(d) {
+  const F = [...(d.grow || []), ...(d.build || [])];
   return h('div', { class: 'grid g2' },
-    h('div', {}, h('div', { class: 'small muted' }, 'Target'), h('div', { class: 'serif', style: { fontSize: '28px' } }, spct(d.target / 100))),
-    h('div', {}, h('div', { class: 'small muted' }, 'Customers and mix'), d.focus.map(id => h('div', { class: 'small' }, `${cust(id)?.name} – ${META.mixes[d.mix[id]]?.name || '?'}${cust(id)?.status === 'prospect' ? ' (prospect)' : ''}`))),
-    h('div', {}, h('div', { class: 'small muted' }, 'Cocoa Coins'), META.activities.filter(a => d.coins[a.id]).map(a => h('div', { class: 'small' }, `${a.name}: ${d.coins[a.id]}`))),
-    h('div', {}, h('div', { class: 'small muted' }, 'Big idea'), h('div', { class: 'small' }, d.idea || '—'), d.nourish && d.nourish.length ? h('div', { class: 'small' }, `Nourish Cacao: ${d.nourish.map(id => cust(id)?.name).join(', ')}`) : null));
+    h('div', {}, h('div', { class: 'small muted' }, 'Target'), h('div', { class: 'serif', style: { fontSize: '28px' } }, `${spct(d.target / 100)} · ${bandOf(d.target).label}`)),
+    h('div', {}, h('div', { class: 'small muted' }, 'Customers and lead product'), F.map(id => h('div', { class: 'small' }, `${(d.grow || []).includes(id) ? '📈' : '🌱'} ${cust(id)?.name} – ${SKU((d.lead || {})[id] || 'range').name}`))),
+    h('div', {}, h('div', { class: 'small muted' }, 'Activities'), META.customerActs.filter(a => (d.acts[a] || []).length).map(a => h('div', { class: 'small' }, `${ACT(a).name}: ${d.acts[a].map(id => cust(id)?.name).join(', ')}`)), h('div', { class: 'small' }, `Digital: ${META.digitalLevels[d.digital || 0].name}`), d.ho ? h('div', { class: 'small' }, `Head Office: ${META.hoSupport.find(x => x.id === d.ho).name}`) : null),
+    h('div', {}, h('div', { class: 'small muted' }, 'Big idea'), h('div', { class: 'small' }, d.idea || '—')));
 }
 
 function stepReview(b) {
-  const problems = [];
-  if (!D.focus.length) problems.push('Choose at least one customer.');
-  if (coinsUsed() !== budget(D.target)) problems.push(`Spend exactly ${budget(D.target)} coins (now ${coinsUsed()}).`);
+  const problems = [], B = budget(D.target);
+  if (!focus().length) problems.push('Choose at least one customer.');
+  if (spent() > B) problems.push(`Your plan uses ${spent()} coins; you have ${B}.`);
+  if (D.ho && !(ME.credible && jumpFor(D.target) >= META.hoMinJump)) problems.push('Head Office support is not available for this target. Remove it on step 4.');
+  if (focus().some(id => !META.customerActs.some(a => D.acts[a].includes(id)))) problems.push('A chosen customer gets no activity at all. It will notice. You can still lock.');
   if (D.idea.trim().length < 12) problems.push('Your big idea is empty or very short. You can still lock, but it will add nothing.');
-  b.append(h('div', { class: 'card' }, h('h2', {}, 'Review and lock'), summary(decision()),
+  b.append(h('div', { class: 'card' }, h('h2', {}, '6. Review and lock'), summary(decision()),
+    h('p', { class: 'small muted' }, `Coins: ${spent()} of ${B}${B - spent() > 0 ? ` (${B - spent()} unspent stay in profit)` : ''}.`),
     problems.length ? h('div', { style: { marginTop: '10px' } }, problems.map(p => h('div', { class: 'pill bad', style: { margin: '3px 0' } }, p))) : null,
     h('div', { class: 'row', style: { marginTop: '16px' } },
-      h('button', { class: 'ghost', onclick: async () => { try { const r = await api('POST', '/api/proposal', { decision: decision() }); toast(r.problems.length ? 'Saved. Still to fix: ' + r.problems[0] : 'Proposal shared with your team'); load(); } catch (e) { toast(e.message, true); } } }, 'Share as my proposal'),
-      h('button', { class: 'gold', onclick: async () => { if (!confirm('Lock this as the TEAM decision?')) return; try { await api('POST', '/api/lock', { decision: decision() }); toast('Locked!'); step = 0; await load(); } catch (e) { toast(e.message, true); } } }, '🔒 Lock team decision'))));
+      h('button', { class: 'gold', onclick: async () => { if (!confirm('Lock your plan for this quarter?')) return; try { await api('POST', '/api/lock', { decision: decision() }); toast('Locked!'); step = 0; await load(); } catch (e) { toast(e.message, true); } } }, '🔒 Lock my plan'))));
 }
 
 // ----------------------------------------------------------------------------- pulse
@@ -236,39 +374,40 @@ function pulseView(m) {
     h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Month 1 sales'), h('div', { class: 'v' }, lakh(pv.monthSales))),
     h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Month 1 target'), h('div', { class: 'v' }, lakh(pv.monthTarget))),
     h('div', { class: 'kpi' }, h('div', { class: 'l' }, 'Pace'), h('div', { class: 'v', style: { color: pv.onTrack ? 'var(--good)' : 'var(--bad)' } }, pv.onTrack ? 'On track' : 'Behind'))));
-  if (ME.pulse) return m.append(h('div', { class: 'card', style: { marginTop: '14px' } }, h('h2', {}, 'Pulse decision made'), h('p', {}, `${ME.pulse.by} ${ME.pulse.change ? 'adjusted the plan' : 'kept the plan as it is'}. Waiting for the facilitator to close the quarter.`)));
-  if (!ME.locked) return m.append(h('p', { class: 'card' }, 'Your team did not lock a decision; the facilitator used a fallback plan.'));
-  const d = ME.locked.decision;
-  P = P && P._q === ME.quarter ? P : { _q: ME.quarter, moves: Object.fromEntries(META.activities.map(a => [a.id, 0])), swapOut: '', swapIn: '', swapMix: 'balanced' };
-  const moved = Object.values(P.moves).filter(v => v > 0).reduce((a, b) => a + b, 0), net = Object.values(P.moves).reduce((a, b) => a + b, 0);
-  const card = h('div', { class: 'card', style: { marginTop: '14px' } }, h('h2', {}, 'One adjustment'), h('p', { class: 'muted' }, `Month 1 is done. You may move up to ${META.pulseMax} coins between activities, and/or swap one customer. Or keep the plan.`),
-    h('div', { class: 'grid g3' }, META.activities.map(a => h('div', { class: 'row card', style: { padding: '10px' } }, h('div', { class: 'grow' }, h('b', {}, a.name), h('div', { class: 'tiny muted' }, `${d.coins[a.id]} → ${d.coins[a.id] + P.moves[a.id]}`)),
-      h('button', { class: 'ghost small', onclick: () => { if (d.coins[a.id] + P.moves[a.id] >= 5) { P.moves[a.id] -= 5; render(); } } }, '−5'),
-      h('button', { class: 'ghost small', onclick: () => { P.moves[a.id] += 5; render(); } }, '+5')))),
-    h('p', { class: 'small' }, `Moved: ${moved}/${META.pulseMax} · balance ${net === 0 ? 'OK' : (net > 0 ? `take ${net} from somewhere` : `put ${-net} somewhere`)}`),
-    h('div', { class: 'row' }, h('label', {}, 'Swap out'), h('select', { onchange: e => { P.swapOut = e.target.value; } }, h('option', { value: '' }, '— none —'), d.focus.map(id => h('option', { value: id, selected: P.swapOut === id }, cust(id).name))),
-      h('label', {}, 'Swap in'), h('select', { onchange: e => { P.swapIn = e.target.value; } }, h('option', { value: '' }, '— none —'), ME.town.customers.filter(c => !d.focus.includes(c.id)).map(c => h('option', { value: c.id, selected: P.swapIn === c.id }, `${c.name}${c.status === 'prospect' ? ' (prospect)' : ''}`))),
-      h('select', { onchange: e => { P.swapMix = e.target.value; } }, Object.entries(META.mixes).map(([k, v]) => h('option', { value: k, selected: P.swapMix === k }, v.name)))),
+  if (ME.pulse) return m.append(h('div', { class: 'card', style: { marginTop: '14px' } }, h('h2', {}, 'Pulse decision made'), h('p', {}, `You ${ME.pulse.change ? 'adjusted the plan' : 'kept the plan as it is'}. Waiting for the facilitator to close the quarter.`)));
+  if (!ME.locked) return m.append(h('p', { class: 'card' }, 'You did not lock a plan; the facilitator used your latest draft or a fallback plan.'));
+  const d = ME.locked.decision, F = [...d.grow, ...d.build];
+  P = P && P._q === ME.quarter ? P : { _q: ME.quarter, moves: [{ act: '', from: '', to: '' }, { act: '', from: '', to: '' }], swapOut: '', swapIn: '', swapLead: 'range' };
+  const sel = (val, opts, on) => h('select', { onchange: e => on(e.target.value) }, opts.map(([v, t]) => h('option', { value: v, selected: v === val ? '' : null }, t)));
+  const card = h('div', { class: 'card', style: { marginTop: '14px' } }, h('h2', {}, 'One adjustment'), h('p', { class: 'muted' }, `Month 1 is done. You may move up to ${META.pulseMax} activities from one chosen customer to another, and/or swap one customer. Or keep the plan.`),
+    P.moves.map((mv, k) => h('div', { class: 'row', style: { marginBottom: '6px' } }, h('b', { class: 'small' }, `Move ${k + 1}`),
+      sel(mv.act, [['', '— activity —'], ...META.customerActs.filter(a => d.acts[a].length).map(a => [a, ACT(a).name])], v => { mv.act = v; mv.from = ''; mv.to = ''; render(); }),
+      mv.act ? sel(mv.from, [['', '— from —'], ...d.acts[mv.act].map(id => [id, cust(id).name])], v => { mv.from = v; }) : null,
+      mv.act ? sel(mv.to, [['', '— to —'], ...F.filter(id => !d.acts[mv.act].includes(id)).map(id => [id, cust(id).name])], v => { mv.to = v; }) : null)),
+    h('div', { class: 'row', style: { marginTop: '8px' } }, h('b', { class: 'small' }, 'Swap'), sel(P.swapOut, [['', '— swap out —'], ...F.map(id => [id, cust(id).name])], v => { P.swapOut = v; }),
+      sel(P.swapIn, [['', '— swap in —'], ...ME.town.customers.filter(c => !F.includes(c.id)).map(c => [c.id, `${c.name}${c.status === 'prospect' ? ' (prospect)' : ''}`])], v => { P.swapIn = v; }),
+      sel(P.swapLead, [['range', 'Full range'], ...skuAvail(ME.quarter).map(s => [s.id, s.name])], v => { P.swapLead = v; })),
     h('div', { class: 'row', style: { marginTop: '14px' } },
       h('button', { class: 'ghost', onclick: async () => { try { await api('POST', '/api/pulse', { none: true }); toast('Plan kept'); load(); } catch (e) { toast(e.message, true); } } }, 'Keep the plan'),
-      h('button', { class: 'gold', onclick: async () => { try { await api('POST', '/api/pulse', { moves: P.moves, swapOut: P.swapOut || null, swapIn: P.swapIn || null, swapMix: P.swapMix }); toast('Adjustment locked'); load(); } catch (e) { toast(e.message, true); } } }, 'Lock adjustment')));
+      h('button', { class: 'gold', onclick: async () => { try { await api('POST', '/api/pulse', { moves: P.moves.filter(x => x.act && x.from && x.to), swapOut: P.swapOut || null, swapIn: P.swapIn || null, swapLead: P.swapLead }); toast('Adjustment locked'); load(); } catch (e) { toast(e.message, true); } } }, 'Lock adjustment')));
   m.append(card);
 }
 
-// ----------------------------------------------------------------------------- reports + board
+// ----------------------------------------------------------------------------- reports + race
 function viewReports(m) {
-  m.append(h('h1', {}, 'Our reports'));
+  m.append(h('h1', {}, 'My reports'));
   if (!ME.reports.length) m.append(h('p', { class: 'card' }, 'Reports appear here after each quarter.'));
-  m.append(h('div', { class: 'grid g2' }, ME.reports.map(r => h('div', { class: 'card' }, h('span', { class: 'pill dark' }, `Quarter ${r.q}`), h('h3', { style: { marginTop: '8px' } }, r.headline), h('div', { class: 'small muted' }, `Quarter score ${Math.round(r.score)}`), h('p'), h('a', { class: 'btn gold', href: `/show.html?kind=quarter&q=${r.q}` }, '▶ Play')))));
-  if (ME.film) m.append(h('div', { class: 'card', style: { marginTop: '16px' } }, h('h2', {}, 'Our year in review'), h('p', {}, ME.film.headline), h('div', { class: 'row' }, h('a', { class: 'btn gold', href: '/show.html?kind=film' }, '▶ Play our film'), h('a', { class: 'btn ghost', href: '/profile.html', target: '_blank' }, 'Our Leader Profile'))));
+  m.append(h('div', { class: 'grid g2' }, ME.reports.map(r => h('div', { class: 'card' }, h('span', { class: 'pill dark' }, `Quarter ${r.q}`), r.q === 2 ? h('span', { class: 'pill gold', style: { marginLeft: '6px' } }, '+ Market survey') : r.q === 3 ? h('span', { class: 'pill gold', style: { marginLeft: '6px' } }, '+ Look-back') : null,
+    h('h3', { style: { marginTop: '8px' } }, r.headline), h('div', { class: 'small muted' }, `Quarter score ${Math.round(r.score)}`), h('p'), h('a', { class: 'btn gold', href: `/show.html?kind=quarter&q=${r.q}` }, '▶ Watch and read')))));
+  if (ME.film) m.append(h('div', { class: 'card', style: { marginTop: '16px' } }, h('h2', {}, 'My year in review'), h('p', {}, ME.film.headline), h('div', { class: 'row' }, h('a', { class: 'btn gold', href: '/show.html?kind=film' }, '▶ Play my film'), h('a', { class: 'btn ghost', href: '/profile.html', target: '_blank' }, 'Open my Leader Profile'))));
 }
 function viewBoard(m) {
   const rows = ME.leaderboard.filter(r => r.score != null);
   m.append(h('h1', {}, 'The race'), h('p', { class: 'muted' }, 'Scores are against each town’s par, so every town is compared fairly. The big prize: reach 2X, selling twice what your town sold before the game.'));
   m.append(h('div', { class: 'grid two-col' },
-    h('div', { class: 'card' }, h('h3', {}, 'Leaderboard: year so far'), hbars(rows.map(r => ({ label: r.team, value: r.score, color: r.id === ME.team.id ? 'var(--gold)' : teamColor(r), note: `${r.town}, ${r.pctPar}% of par, ${r.targetsKept} of ${r.quarters} targets kept` })), { max: 100, fmt: v => Math.round(v) })),
+    h('div', { class: 'card' }, h('h3', {}, 'Leaderboard: year so far'), hbars(rows.map(r => ({ label: r.team, value: r.score, color: teamColor(r), note: `${r.town}, ${r.pctPar}% of par, ${r.targetsKept} of ${r.quarters} targets kept` })), { max: 100, fmt: v => Math.round(v) })),
     h('div', { class: 'card' }, h('h3', {}, 'Score quarter by quarter'), h('div', { style: { height: '260px' } }, raceChart(rows, { width: 640, height: 260 })))),
-    h('div', { class: 'card', style: { marginTop: '14px' } }, h('h3', {}, 'Road to 2X'), h('p', { class: 'small muted' }, 'Each bar runs from where your town started (1X) to double (2X).'), roadTo2X(rows, { me: ME.team.id })));
+    h('div', { class: 'card', style: { marginTop: '14px' } }, h('h3', {}, 'Road to 2X'), h('p', { class: 'small muted' }, 'Each bar runs from where the town started (1X) to double (2X).'), roadTo2X(rows, { me: ME.team.id })));
 }
 
 load(true);

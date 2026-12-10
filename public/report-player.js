@@ -51,7 +51,7 @@ function customerChart(cs, mixes, W = 760) {
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img' });
   svg.append(s('text', { x: lw, y: 14, 'font-size': 12, fill: 'currentColor', opacity: .65 }, `○ last quarter   ● this quarter   (sales, ₹ lakh; scale starts at ${lakh(lo)})`));
   rows.forEach((c, i) => {
-    const y = i * 46 + 30, mid = y + 18, m = (mixes || []).find(x => x.id === c.id);
+    const y = i * 46 + 30, mid = y + 18;
     svg.append(s('text', { x: lw - 12, y: mid + 5, 'text-anchor': 'end', 'font-size': 14, 'font-weight': 700, fill: 'currentColor' }, c.name.length > 24 ? c.name.slice(0, 23) + '…' : c.name));
     if (c.prospect && !c.won) {
       const w = (W - lw - rw) * 0.6;
@@ -66,11 +66,11 @@ function customerChart(cs, mixes, W = 760) {
     svg.append(tip(s('circle', { cx: X(c.sales), cy: mid, r: 8, fill: col, stroke: 'var(--cream)', 'stroke-width': 2, class: 'pop', style: `animation-delay:${0.5 + i * 0.15}s` }), `${c.name}: ${c.won ? 'new customer' : lakh(c.prev) + ' → '}${lakh(c.sales)}`));
     const note = c.won ? `🎉 Won! ${lakh(c.sales)}` : `${up ? '+' : ''}${(Math.round((c.sales - c.prev) * 10) / 10).toLocaleString('en-IN')} L`;
     svg.append(s('text', { x: W - rw + 10, y: mid + 5, 'font-size': 14, 'font-weight': 700, fill: 'currentColor' }, note));
-    if (m && !m.ok) svg.append(s('text', { x: W - rw + 10, y: mid + 20, 'font-size': 11, fill: 'currentColor', opacity: .75 }, `try ${m.bestName}`));
+    if (c.lead && c.fit != null && c.fit < 0.5) svg.append(s('text', { x: W - rw + 10, y: mid + 20, 'font-size': 11, fill: 'currentColor', opacity: .75 }, 'product did not suit'));
   });
   return svg;
 }
-// Coins: where the 100 coins went, coloured by how much the chosen stores like each activity.
+// Coins: where the coins went, coloured by how much the chosen stores like each activity.
 function coinChart(acts, W = 760) {
   const rows = acts.slice().sort((a, b) => b.coins - a.coins || b.aff - a.aff), lw = 160, H = rows.length * 40 + 8, max = Math.max(40, ...rows.map(a => a.coins));
   const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img' });
@@ -94,6 +94,27 @@ function scoreParts(parts) {
 const bullets = (list, kind) => h('div', { class: `blist ${kind}` }, list.length ? list.map((x, i) => h('div', { class: 'bl rise', style: { animationDelay: `${0.2 + i * 0.25}s` } }, h('span', { class: 'ic' }, x.icon), h('span', {}, x.text))) : h('div', { class: 'bl' }, h('span', { class: 'ic' }, '·'), h('span', {}, kind === 'fix' ? 'Nothing big to fix. Keep it up!' : 'Look at the numbers below.')));
 
 
+// Relationship movement: before → after on a 0-100 meter, with the customer's own words.
+function relList(rows, n = 6) {
+  return h('div', { class: 'rels' }, rows.slice(0, n).map((r, i) => h('div', { class: 'relrow rise', style: { animationDelay: `${0.15 + i * 0.12}s` } },
+    h('div', { class: 'rface', style: { backgroundImage: `url(${img(r.face)})` } }),
+    h('div', { class: 'grow' }, h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('b', {}, r.name), h('span', { class: `pill ${r.delta > 0 ? 'good' : r.delta < 0 ? 'bad' : ''}` }, `❤ ${r.before} → ${r.after}`)),
+      h('div', { class: 'rbar' }, h('i', { class: 'was', style: { width: `${r.before}%` } }), h('i', { class: 'now grow-x', style: { width: `${r.after}%`, background: r.delta >= 0 ? 'var(--s3)' : 'var(--s2)' } })),
+      r.voice ? h('div', { class: 'voice' }, r.voice) : null,
+      r.reasons.length ? h('div', { class: 'tiny', style: { opacity: .75 } }, r.reasons.slice(0, 3).map(x => `${x.delta > 0 ? '+' : ''}${x.delta} ${x.text}`).join(' · ')) : null))));
+}
+// Activity effectiveness: what each activity was for, what it did, and the learning.
+const VERD = { good: ['pill good', '✓ Worked'], ok: ['pill', '• Mixed'], bad: ['pill bad', '✗ Fix'] };
+function actTable(acts) {
+  return h('table', { class: 't eff' }, h('tr', {}, ['Activity', 'Coins', 'Where', 'What happened', 'Verdict and learning'].map(x => h('th', {}, x))),
+    acts.map(a => h('tr', {}, h('td', {}, h('b', {}, `${a.icon} ${a.name}`)), h('td', {}, a.coins), h('td', { class: 'small' }, (a.customers || []).join(', ') || 'Whole town'), h('td', { class: 'small' }, a.what),
+      h('td', { class: 'small' }, h('span', { class: (VERD[a.verdict] || VERD.ok)[0] }, (VERD[a.verdict] || VERD.ok)[1]), ' ', a.learning))));
+}
+// Product report: sales, growth and share of our business per product.
+function skuChart(rows, W = 760) {
+  return hbars(rows.filter(r => r.sales > 0 || r.prev > 0).map((r, i) => ({ label: r.name, value: r.sales, color: SERIES[i % SERIES.length], note: `${r.growth == null ? 'new' : spct(r.growth)} on last quarter, ${pct(r.contribution)} of our sales` })), { fmt: x => lakh(x), width: W });
+}
+
 // ----------------------------------------------------------------------------- scene builders
 function quarterScenes(rep) {
   const v = rep.visual, I = v.insights, clip = i => rep.clips && rep.clips[i] ? `/audio/${rep.clips[i]}` : null;
@@ -108,37 +129,45 @@ function quarterScenes(rep) {
           h('div', { class: 'ringbox rise d1', style: { color: 'var(--cream)' } }, scoreRing(v.score)),
           h('div', { class: 'grow' }, h('h1', { class: 'rise d1' }, rep.headline),
             h('div', { class: 'row rise d3', style: { gap: '1vw', marginTop: '1.4vw' } }, metBadge, h('span', { class: 'badge' }, `${pct(v.score.pctPar)} of par`), h('span', { class: 'badge' }, `Sales ${lakh(v.sales)}`)),
-            h('div', { class: 'legend rise d4' }, h('span', {}, h('i', { style: { background: 'var(--s1)' } }), 'Business'), h('span', {}, h('i', { style: { background: 'var(--s3)' } }), 'Target'), h('span', {}, h('i', { style: { background: 'var(--s4)' } }), 'Smart moves')))));
+            h('div', { class: 'legend rise d4' }, h('span', {}, h('i', { style: { background: 'var(--s1)' } }), 'Business'), h('span', {}, h('i', { style: { background: 'var(--s3)' } }), 'Target'), h('span', {}, h('i', { style: { background: 'var(--s4)' } }), 'Smart moves')),
+            v.summary ? h('p', { class: 'rise d4 sumline' }, v.summary.split('. ').slice(0, 2).join('. ').replace(/\.?$/, '.')) : null)));
     } },
     { text: txt(1), clip: cl(1), build(el) {
-      el.append(h('div', { class: 'eyebrow rise' }, 'The promise'), h('h2', { class: 'rise' }, I.target.met ? 'Did we keep our promise? Yes!' : 'Did we keep our promise? Not this time.'),
+      el.append(h('div', { class: 'eyebrow rise' }, 'The promise'), h('h2', { class: 'rise' }, `${I.target.band || ''} target: ${I.target.met ? 'promise kept!' : 'promise missed.'}`),
         h('div', { class: 'row', style: { gap: '2vw', alignItems: 'stretch', flex: 1, minHeight: 0, marginTop: '1vw' } },
           h('div', { class: 'panel rise d1 grow', style: { display: 'flex', alignItems: 'center' } }, targetChart(I.target)),
           h('div', { class: 'panel rise d3', style: { width: '34%' } }, h('div', { class: 'eyebrow', style: { color: 'var(--copper)' } }, 'In plain words'),
             h('p', { style: { fontSize: 'clamp(13px,1.35vw,20px)', margin: 0 } }, I.target.met
-              ? (I.target.set >= 0.12 ? 'A bold promise, kept. That is how trust and growth are built.' : 'Promise kept. Next time, can you promise a little more?')
-              : `You were ${Math.round((I.target.set - I.target.achieved) * 100)} points short. A target is a promise to your boss: build the plan first, then promise.`))));
+              ? (I.target.jump >= 0.15 ? 'Ambition, delivered. That is how trust and growth are built.' : 'Promise kept. Next time, can you promise a little more?')
+              : `You were ${Math.round((I.target.set - I.target.achieved) * 100)} points short. We acknowledge the ambition, but we judge the execution: build the plan first, then promise.`),
+            h('p', { class: 'small', style: { opacity: .75 } }, `Targets are measured against where the town started. You promised ${spct(I.target.jump)} over last quarter and grew ${spct(I.target.quarter)}.`))));
     } },
     { text: txt(2), clip: cl(2), build(el) {
       el.append(h('div', { class: 'eyebrow rise' }, 'Scorecard'), h('h2', { class: 'rise' }, 'The numbers'),
-        h('div', { class: 'tiles' }, [['Sales', lakh(v.sales), `was ${lakh(v.prevSales)}`], ['Profit', lakh(v.profit), ''], ['From new customers', lakh(v.newSales), ''], ['Premium share', pct(v.premiumShare), 'of what we sold']].map(([l, x, sub], i) => h('div', { class: `tile flip d${i + 1}` }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, x), sub ? h('div', { class: 'l', style: { textTransform: 'none' } }, sub) : null))),
-        h('div', { class: 'panel rise d4', style: { marginTop: '1.4vw', flex: 1, minHeight: 0, position: 'relative' } }, fill(lines([
-          { name: 'Our sales', color: 'var(--s1)', points: v.salesTrail.map(p => ({ x: p.q, y: p.sales })) },
-          { name: 'Par', color: 'var(--ink-2)', dash: '5 4', points: v.salesTrail.filter(p => p.par).map(p => ({ x: p.q, y: p.par })) }], { width: 900, height: 230, fmt: x => lakh(x) }))));
+        h('div', { class: 'tiles' }, [['Sales', lakh(v.sales), `was ${lakh(v.prevSales)}`], ['Profit', lakh(v.profit), ''], ['From new customers', lakh(v.newSales), ''], ['Coins used', `${v.coinsSpent} / ${v.budget}`, 'unspent coins stay in profit']].map(([l, x, sub], i) => h('div', { class: `tile flip d${i + 1}` }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, x), sub ? h('div', { class: 'l', style: { textTransform: 'none' } }, sub) : null))),
+        h('div', { class: 'row', style: { gap: '1.4vw', alignItems: 'stretch', marginTop: '1.4vw', flex: 1, minHeight: 0 } },
+          h('div', { class: 'panel rise d4 grow', style: { position: 'relative' } }, fill(lines([
+            { name: 'Our sales', color: 'var(--s1)', points: v.salesTrail.map(p => ({ x: p.q, y: p.sales })) },
+            { name: 'Par', color: 'var(--ink-2)', dash: '5 4', points: v.salesTrail.filter(p => p.par).map(p => ({ x: p.q, y: p.par })) }], { width: 600, height: 230, fmt: x => lakh(x) }))),
+          h('div', { class: 'panel rise d5', style: { width: '40%', overflow: 'hidden' } }, h('div', { class: 'eyebrow', style: { color: 'var(--copper)' } }, 'By product'), skuChart(v.skus.rows, 520))));
     } },
     { text: txt(3), clip: cl(3), build(el) {
       el.append(h('div', { class: 'eyebrow rise' }, 'Customer by customer'), h('h2', { class: 'rise' }, 'Where the growth came from'),
         h('div', { class: 'row', style: { gap: '1.6vw', alignItems: 'stretch', flex: 1, minHeight: 0, marginTop: '.8vw' } },
-          h('div', { class: 'panel rise d1 grow', style: { overflow: 'hidden' } }, customerChart(v.customers, I.mixes)),
-          v.idea ? h('div', { class: 'panel rise d3', style: { width: '28%' } }, h('div', { class: 'eyebrow', style: { color: 'var(--copper)' } }, '💡 Big idea'), h('div', { class: 'small' }, v.idea.text.slice(0, 160)),
-            h('div', { class: 'serif', style: { fontSize: 'clamp(22px,2.6vw,40px)', marginTop: '8px', color: v.idea.sales > 0 ? 'var(--good)' : 'var(--ink-2)' } }, v.idea.sales > 0 ? `+${lakh(v.idea.sales)}` : 'Weak fit')) : null));
+          h('div', { class: 'panel rise d1 grow', style: { overflow: 'hidden' } }, customerChart(v.customers)),
+          h('div', { class: 'panel rise d3', style: { width: '36%', overflow: 'hidden' } }, h('div', { class: 'eyebrow', style: { color: 'var(--copper)' } }, '❤ Customer voice'), relList(v.relationships.filter(r => r.voice), 2))));
     } },
     { text: txt(4), clip: cl(4), build(el) {
-      el.append(h('div', { class: 'eyebrow rise' }, 'Cocoa Coins'), h('h2', { class: 'rise' }, `Where our ${I.activities.reduce((a, x) => a + x.coins, 0)} coins went`),
-        h('div', { class: 'panel rise d1', style: { marginTop: '.8vw', flex: 1, minHeight: 0 } }, coinChart(I.activities)));
+      const good = I.activities.filter(a => a.verdict === 'good').slice(0, 1), bad = I.activities.filter(a => a.verdict === 'bad').slice(0, 1);
+      el.append(h('div', { class: 'eyebrow rise' }, 'Activities'), h('h2', { class: 'rise' }, `What our ${v.coinsSpent} coins did`),
+        h('div', { class: 'row', style: { gap: '1.4vw', alignItems: 'stretch', flex: 1, minHeight: 0, marginTop: '.8vw' } },
+          h('div', { class: 'panel rise d1 grow' }, coinChart(I.activities)),
+          h('div', { class: 'panel rise d3', style: { width: '34%' } }, [...good.map(a => ['✓ Worked', 'var(--good)', a]), ...bad.map(a => ['✗ To fix', 'var(--bad)', a])].map(([t, c, a]) => h('div', { style: { marginBottom: '1vw' } }, h('div', { class: 'eyebrow', style: { color: c } }, `${t}: ${a.name}`), h('div', { class: 'small' }, a.learning))))));
     } },
     { text: txt(5), clip: cl(5), build(el) {
-      el.append(h('div', { class: 'eyebrow rise' }, 'The news'), h('h2', { class: 'rise' }, 'Opportunity taken… or missed?'),
+      const bi = v.bigIdea;
+      el.append(h('div', { class: 'eyebrow rise' }, 'The news and your big idea'), h('h2', { class: 'rise' }, 'Opportunity taken… or missed?'),
+        bi ? h('div', { class: 'panel rise d1', style: { marginTop: '.6vw' } }, h('b', {}, `💡 Big idea: ${bi.verdict}`), bi.added > 0 ? ` (+${lakh(bi.added)})` : '', h('span', { class: 'small', style: { opacity: .8 } }, ` · ${bi.learning}`)) : null,
         h('div', { class: 'cards', style: { marginTop: '1vw', gridTemplateColumns: `repeat(${v.news.length}, 1fr)` } }, v.news.map((n, i) => h('div', { class: `ncard flip d${i + 2}` },
           h('div', { class: 'p', style: { backgroundImage: `url(${img(n.img)})` } }),
           h('div', { class: 'b' }, h('div', { class: `verdict ${n.ok ? 'ok' : 'no'}` }, verdict(n)), h('div', { style: { fontWeight: 700 } }, n.title), h('div', { class: 'tiny', style: { marginTop: '4px' } }, n.line))))));
@@ -148,7 +177,8 @@ function quarterScenes(rep) {
         h('div', { class: 'row', style: { gap: '1.4vw', alignItems: 'stretch', flex: 1, minHeight: 0, marginTop: '.8vw' } },
           h('div', { class: 'panel grow rise d1' }, h('div', { class: 'eyebrow', style: { color: 'var(--good)' } }, '✓ Went right'), bullets(I.right.slice(0, 2), 'right')),
           h('div', { class: 'panel grow rise d2' }, h('div', { class: 'eyebrow', style: { color: 'var(--bad)' } }, '✗ To fix'), bullets(I.fix.slice(0, 2), 'fix')),
-          I.tips.length && v.q < 4 ? h('div', { class: 'panel grow rise d3' }, h('div', { class: 'eyebrow', style: { color: 'var(--copper)' } }, '→ Next quarter'), bullets(I.tips.slice(0, 2), 'tips')) : null));
+          I.tips.length && v.q < 4 ? h('div', { class: 'panel grow rise d3' }, h('div', { class: 'eyebrow', style: { color: 'var(--copper)' } }, '→ Next quarter'), bullets(I.tips.slice(0, 2), 'tips')) : null),
+        v.lookBack && v.lookBack.story ? h('div', { class: 'panel rise d4', style: { marginTop: '1vw' } }, h('b', {}, '🔁 Did you learn? '), h('span', { class: 'small' }, v.lookBack.story)) : null);
     } },
   ];
 }
@@ -339,7 +369,11 @@ function belowQuarter(rep) {
         h('span', { class: `pill ${I.target.met ? 'good' : 'bad'}` }, I.target.met ? `✓ Target kept: ${spct(I.target.set)} → ${spct(I.target.achieved)}` : `✗ Target missed: ${spct(I.target.set)} → ${spct(I.target.achieved)}`),
         h('span', { class: 'pill gold' }, `${pct(v.score.pctPar)} of par`), h('span', { class: 'pill' }, `Sales ${lakh(v.sales)}`), h('span', { class: 'pill' }, `Profit ${lakh(v.profit)}`)),
       h('p', { class: 'small', style: { opacity: .8, marginTop: '10px' } }, 'Par = what a sensible plan would sell in your town this quarter. Above 100% means your choices beat it.')));
+  const bi = v.bigIdea, P = v.peers, SV = v.survey, LB = v.lookBack;
+  const qa = (q, a) => h('div', { class: 'qa' }, h('div', { class: 'tiny muted' }, q), h('div', {}, a || '—'));
+  const shareRow = x => `${x.name} (${x.rival}): ${pct(x.before)} → ${pct(x.after)}`;
   const sections = [
+    sec('Executive summary', 'What you intended, what you did, what happened, and why.', el => el.append(h('p', { class: 'lead' }, v.summary))),
     sec('Coach’s corner', 'The quarter in plain words.', el => el.append(h('div', { class: 'grid g3' },
       h('div', { class: 'coach right' }, h('h3', {}, '✓ What went right'), bullets(I.right, 'right')),
       h('div', { class: 'coach fix' }, h('h3', {}, '✗ What to fix'), bullets(I.fix, 'fix')),
@@ -351,15 +385,46 @@ function belowQuarter(rep) {
       { name: 'Our sales', color: 'var(--s1)', points: v.salesTrail.map(p => ({ x: p.q, y: p.sales })) },
       { name: 'Par', color: 'var(--ink-2)', dash: '5 4', points: v.salesTrail.filter(p => p.par).map(p => ({ x: p.q, y: p.par })) }], { width: 900, height: 260, fmt: x => lakh(x) })),
       h('div', { class: 'grid g6', style: { marginTop: '10px' } }, [['Sales', lakh(v.sales)], ['Profit', lakh(v.profit)], ['From existing', lakh(v.existingSales)], ['From new', lakh(v.newSales)], ['Premium share', pct(v.premiumShare)], ['Big idea', v.idea && v.idea.sales > 0 ? `+${lakh(v.idea.sales)}` : '—']].map(([l, x]) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, x)))))),
-    sec('Customer by customer', 'Each customer you worked on: last quarter (○) to this quarter (●). Pink bars are prospects on their way to signing.', el => el.append(customerChart(v.customers, I.mixes, 720),
-      h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', marginTop: '8px' } }, I.mixes.map(m => h('span', { class: `pill ${m.ok ? 'good' : 'bad'}` }, `${m.name}: ${m.mixName} ${m.ok ? '✓' : `→ try ${m.bestName}`}`))))),
-    sec(`Where our ${I.activities.reduce((a, x) => a + x.coins, 0)} Cocoa Coins went`, 'Colour shows how much the customers you chose like each activity. Coins in a great-fit activity work hard; coins in a poor fit are mostly wasted.', el => el.append(coinChart(I.activities, 720),
-      h('div', { class: 'row small', style: { gap: '14px', marginTop: '6px' } }, Object.values(FIT).map(x => h('span', {}, h('i', { class: 'sw', style: { background: x.color } }), x.label))))),
+    sec('Customer by customer', 'Each customer you worked on: last quarter (○) to this quarter (●). Pink bars are prospects on their way to signing.', el => el.append(customerChart(v.customers, null, 720),
+      h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', marginTop: '8px' } }, v.customers.filter(c => c.lead).map(c => h('span', { class: `pill ${c.fit >= 0.7 ? 'good' : c.fit < 0.5 ? 'bad' : ''}` }, `${c.name}: led with ${c.lead === 'range' ? 'the full range' : (META.skus.find(x => x.id === c.lead) || {}).name}${c.fit < 0.5 ? ' (did not suit)' : c.fit >= 0.7 ? ' ✓' : ''}`))))),
+    sec('Relationships and customer voice', 'Every customer remembers what you did, and what you did not do.', el => el.append(relList(v.relationships, 12))),
+    sec('Activity effectiveness', `You used ${v.coinsSpent} of ${v.budget} Cocoa Coins. Colour shows how much the customers you chose like each activity.`, el => el.append(coinChart(I.activities, 720),
+      h('div', { class: 'row small', style: { gap: '14px', margin: '6px 0 12px' } }, Object.values(FIT).map(x => h('span', {}, h('i', { class: 'sw', style: { background: x.color } }), x.label))),
+      h('div', { style: { overflowX: 'auto' } }, actTable(I.activities)))),
+    sec('Products', `Our share of the town’s chocolate: ${pct(v.skus.prevShare)} → ${pct(v.skus.marketShare)} of a ${lakh(v.skus.market)} market.`, el => el.append(skuChart(v.skus.rows, 720),
+      h('div', { style: { overflowX: 'auto', marginTop: '10px' } }, h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Customer'), ...v.skus.rows.map(r => h('th', {}, r.name)), h('th', {}, 'Total')),
+        v.skus.customers.map(c => h('tr', {}, h('td', {}, h('b', {}, c.name), c.lead ? h('div', { class: 'tiny muted' }, `led with ${c.lead === 'range' ? 'full range' : (META.skus.find(x => x.id === c.lead) || {}).name}`) : null), ...v.skus.rows.map(r => h('td', { class: 'small' }, c.sku[r.id] > 0.01 ? lakh(c.sku[r.id]) : '—')), h('td', {}, h('b', {}, lakh(c.total))))))),
+      h('div', { class: 'row small', style: { marginTop: '10px', gap: '14px' } }, v.skus.rivals.map(r => h('span', { class: 'pill' }, `${r.name}: ${pct(r.share)} share, strong in ${r.stores} stores`))))),
+    bi ? sec('Your big idea, revisited', 'What you intended, what you did, and what happened.', el => el.append(h('div', { class: 'grid g2' },
+      qa('1. What was your idea?', bi.idea), qa('2. What opportunity did you see?', bi.opportunity), qa('3. What actions did you plan?', bi.actionsPlanned), qa('4. What outcome did you expect?', bi.intended),
+      qa('5. What actually happened in your plan?', bi.actionsTaken.join('; ')), qa('6. Did it work?', h('span', {}, h('span', { class: `pill ${bi.verdict === 'Succeeded' ? 'good' : bi.verdict === 'Partly succeeded' ? '' : 'bad'}` }, bi.verdict), bi.added > 0 ? (bi.verdict === 'Did not work' ? ` It added only ${lakh(bi.added)}.` : ` It added ${lakh(bi.added)}.`) : '', bi.linked ? '' : ' No activity in your plan backed it, so it delivered only half its value.')),
+      qa('7. What can you learn?', bi.learning)))) : null,
+    P && P.rows.length > 1 ? sec('How others played', `Players in ${P.town} faced exactly your market. Other towns are shown against their own par.`, el => el.append(h('div', { style: { overflowX: 'auto' } }, h('table', { class: 't' },
+      h('tr', {}, ['Player', 'Town', 'Target', 'Delivered', 'Score', 'Customers', 'Lead products', 'What worked'].map(x => h('th', {}, x))),
+      P.rows.map(r => h('tr', { class: r.me ? 'me' : '' }, h('td', {}, h('b', {}, r.name + (r.me ? ' (you)' : ''))), h('td', { class: 'small' }, r.town), h('td', {}, `${spct(r.target)} ${r.band}`), h('td', {}, h('span', { class: `pill ${r.met ? 'good' : 'bad'}` }, spct(r.achieved))), h('td', {}, Math.round(r.score)),
+        h('td', { class: 'tiny' }, `Grow: ${r.grow.join(', ') || '—'}; Build: ${r.build.join(', ') || '—'}`), h('td', { class: 'tiny' }, r.leads.join(', ')), h('td', { class: 'tiny' }, r.worked || '—'))))),
+      P.lessons.length ? h('div', { style: { marginTop: '10px' } }, P.lessons.map(x => h('div', { class: 'coachbox', style: { marginTop: '6px' } }, '👀 ', x))) : null)) : null,
+    SV ? sec('📋 Market survey', 'Mid-year research from your town: where the market is going and where you stand.', el => el.append(
+      h('div', { class: 'grid g6' }, [['Market size', lakh(SV.marketSize)], ['Market growth', spct(SV.marketGrowth)], ['Our share', pct(SV.ourShare)], ['Share at start', pct(SV.shareStart)]].map(([l, x]) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, x)))),
+      h('div', { class: 'grid two-col', style: { marginTop: '12px' } },
+        h('div', {}, h('h3', {}, 'Shopper segments'), hbars(SV.segments.map(x => ({ label: x.name, value: x.share, color: 'var(--s1)' })), { max: 50, fmt: x => `${x}%`, rowH: 28 }),
+          h('h3', { style: { marginTop: '10px' } }, 'Competitors'), hbars(SV.rivals.map((r, i) => ({ label: r.name, value: r.share * 100, color: SERIES[(i + 1) % SERIES.length], note: `strong in ${r.stores} stores` })), { max: 50, fmt: x => `${Math.round(x)}%`, rowH: 28 })),
+        h('div', {}, h('h3', {}, 'Trends'), h('ul', { class: 'clean' }, [...SV.trends, ...SV.patterns].map(x => h('li', {}, x))),
+          h('h3', { style: { marginTop: '10px' } }, 'Emerging segments'), h('ul', { class: 'clean' }, SV.emerging.map(x => h('li', {}, x))),
+          SV.interest.length ? h('div', {}, h('h3', { style: { marginTop: '10px' } }, 'Interest we have not served'), h('ul', { class: 'clean' }, SV.interest.map(x => h('li', {}, `${x.product}: asked for at ${x.where.join(', ')}`)))) : null)),
+      h('div', { class: 'grid two-col', style: { marginTop: '12px' } },
+        h('div', {}, h('h3', {}, 'Where we are gaining'), h('ul', { class: 'clean' }, SV.gaining.length ? SV.gaining.map(x => h('li', {}, shareRow(x))) : h('li', {}, '—'))),
+        h('div', {}, h('h3', {}, 'Where we are losing'), h('ul', { class: 'clean' }, SV.losing.length ? SV.losing.map(x => h('li', {}, shareRow(x))) : h('li', {}, '—')))))) : null,
+    LB ? sec('🔁 Did you learn?', 'A look back at what earlier reports told you, and what you did about it.', el => el.append(h('p', { class: 'lead' }, LB.story || 'You acted on what earlier reports flagged.'),
+      h('div', { class: 'grid two-col' },
+        h('div', {}, h('h3', {}, '✓ Acted on'), h('ul', { class: 'clean small' }, LB.acted.length ? LB.acted.map(x => h('li', {}, `Q${x.q}: ${x.text}`)) : h('li', {}, '—'))),
+        h('div', {}, h('h3', {}, '✗ Still open'), h('ul', { class: 'clean small' }, LB.ignored.length ? LB.ignored.map(x => h('li', {}, `Q${x.q}: ${x.text}`)) : h('li', {}, '—')))),
+      h('div', { class: 'grid g3', style: { marginTop: '10px' } }, qa('Prioritisation', LB.prioritisation), qa('Activity fit', `${pct(LB.activityFit.before)} → ${pct(LB.activityFit.now)} of the best possible`), qa('Average relationship', `${Math.round(LB.relationship.before)} → ${Math.round(LB.relationship.now)}`)))) : null,
     sec('The news', 'Each news card was a chance. Did you take it?', el => el.append(h('div', { class: 'grid g3' }, v.news.map(n => h('div', { class: 'ncard2' },
       h('div', { class: 'p', style: { backgroundImage: `url(${img(n.img)})` } }), h('div', { style: { padding: '10px 12px' } }, h('span', { class: `pill ${n.ok ? 'good' : 'bad'}` }, verdict(n)), h('div', { style: { fontWeight: 700, margin: '6px 0 2px' } }, n.title), h('div', { class: 'small' }, n.line))))))),
     sec('Read the narration', '', el => el.append(h('details', {}, h('summary', {}, 'Show the words of the video'), rep.scenes.map(p => h('p', {}, p)))), 'quiet'),
   ];
-  $('#below').append(hero, ...sections);
+  $('#below').append(hero, ...sections.filter(Boolean));
   const all = $$('.rsec', $('#below'));
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && e.target._build) { e.target._build(); e.target._build = null; e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.15 });
   all.forEach(x => io.observe(x));

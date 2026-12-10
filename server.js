@@ -19,6 +19,8 @@ app.use(cookieParser());
 
 const game = () => store.get();
 store.load();
+// Games saved by the v2 engine cannot continue under v3: start those players afresh (names, towns and passkeys kept).
+for (const t of store.get().teams || []) if (!t.state || !t.state.startSales) { t.state = E.initialState(E.buildTown(t.townId)); t.history = []; t.quarters = {}; t.film = null; }
 const AUDIO_DIR = path.join(store.DATA_DIR, 'audio');
 fs.mkdirSync(AUDIO_DIR, { recursive: true });
 
@@ -68,27 +70,47 @@ const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => { if (
 const towns = {};
 const townOf = team => (towns[team.townId] = towns[team.townId] || E.buildTown(team.townId));
 function tq(team, q) { team.quarters[q] = team.quarters[q] || { proposals: [], locked: null, idea: null, pulse: null, report: null }; return team.quarters[q]; }
+const r1 = x => Math.round(x * 10) / 10;
+// What a player may see about each customer: the profile, visit notes and relationship, never the hidden fit numbers.
+function customerView(team, c) {
+  const s = team.state.customers[c.id];
+  const last = team.history[team.history.length - 1], row = last && last.result.rows.find(x => x.id === c.id);
+  const skuNow = row && row.sales ? row.skuSales : Object.fromEntries(Object.entries(s.share || {}).map(([k, v]) => [k, Math.round(s.lastSales * v * 100) / 100]));
+  const hist = team.history.map(h => { const x = h.result.rows.find(y => y.id === c.id); return { q: h.q, sales: x.sales, rel: x.rel }; });
+  return {
+    id: c.id, name: c.name, owner: c.owner, profile: c.profile, type: c.type, typeLabel: c.typeLabel, store: c.store, face: c.face, tags: c.tags,
+    status: s.status, progress: Math.round(Math.min(1, s.progress) * 100) / 100, lastSales: r1(s.lastSales), potential: c.potential, rel: s.rel,
+    visitors: c.intel.visitors, bill: c.intel.bill, peak: c.intel.peak, season: c.intel.season, rival: c.intel.rival, rivalPosition: c.intel.rivalPosition,
+    ourShare: s.status === 'prospect' ? 0 : Math.round(s.lastSales / (c.market * Math.pow(1.02, team.history.length)) * 100) / 100, market: c.market,
+    skuNow, history: [{ q: 0, sales: c.base, rel: c.rel0 }, ...hist], visit: R.visitNotes(team, c.id), fatigue: s.fatigue, lastLead: s.lastLead,
+  };
+}
+function productView(team) {
+  const town = townOf(team); const last = team.history[team.history.length - 1];
+  const now = last ? last.result.skuTotals : R.startSku(town), before = team.history.length > 1 ? team.history[team.history.length - 2].result.skuTotals : R.startSku(town);
+  const tot = Object.values(now).reduce((a, b) => a + b, 0) || 1;
+  return C.SKUS.map(k => ({ ...k, price: C.skuPrice(town.id, k.id), sales: r1(now[k.id] || 0), contribution: Math.round((now[k.id] || 0) / tot * 100) / 100, growth: last && before[k.id] ? Math.round(((now[k.id] || 0) / before[k.id] - 1) * 100) / 100 : null }));
+}
 function newsFor(team, q) { return C.townNews(team.townId, q); }
 const publicCard = n => ({ id: n.id, title: n.title, text: n.text, img: n.img, scope: n.scope });
 
 function teamView(team, forAdmin = false) {
   const g = game(); const town = townOf(team); const q = g.quarter;
   const cur = q ? tq(team, q) : null;
-  const customers = town.customers.map(c => {
-    const s = team.state.customers[c.id];
-    return { ...c, status: s.status, progress: Math.round(Math.min(1, s.progress) * 100) / 100, lastSales: Math.round(s.lastSales * 10) / 10, fatigue: s.fatigue, bestMix: E.bestMix(c) };
-  });
+  const customers = town.customers.map(c => customerView(team, c));
   let preview = null;
   if (g.phase === 'pulse' && cur && cur.locked) preview = E.pulsePreview(town, team.state, cur.locked.decision, q, { news: newsFor(team, q), idea: cur.idea || undefined });
   return {
     team: { id: team.id, name: team.name, members: team.members.map(m => m.name) },
-    town: { id: town.id, name: town.name, character: town.character, invites: town.invites, color: town.color, customers },
+    town: { id: town.id, name: town.name, character: town.character, invites: town.invites, color: town.color, customers, intel: town.intel, products: productView(team) },
     quarter: q, phase: g.phase, deadline: g.deadline,
-    lastSales: Math.round(team.state.lastSales * 10) / 10, startSales: E.initialState(E.buildTown(team.townId)).lastSales, naturalGrowth: C.NATURAL_TARGET,
+    lastSales: r1(team.state.lastSales), lastSalesExact: team.state.lastSales, startSales: team.state.startSales, naturalGrowth: C.NATURAL_TARGET, credible: team.state.credible !== false,
+    cumulative: Math.round((team.state.lastSales / team.state.startSales - 1) * 100) / 100, snapshot: R.snapshot(team),
+    peersInTown: g.teams.filter(t => !t.revoked && t.townId === team.townId && t.id !== team.id).map(t => t.name),
     copiedActivity: (team.state.copied.find(c => c.fromQ === q - 1) || {}).activity || null,
     news: q ? newsFor(team, q).map(publicCard) : [],
     flash: g.phase === 'pulse' && q >= 2 ? publicCard({ ...C.FLASH_NEWS[q], scope: 'flash' }) : null,
-    proposals: cur ? cur.proposals.map(p => ({ by: p.by, at: p.at, decision: p.decision })) : [],
+    draft: null,
     locked: cur && cur.locked ? { by: cur.locked.by, at: cur.locked.at, decision: cur.locked.decision } : null,
     pulse: cur && cur.pulse ? cur.pulse : null, preview, challenge: cur && cur.challenge ? cur.challenge : null,
     reports: team.history.filter(h => (team.quarters[h.q].report || {}).status === 'published').map(h => ({ q: h.q, headline: team.quarters[h.q].report.headline, score: h.score.total })),
@@ -112,19 +134,20 @@ function leaderboard() {
       // the race: year-so-far score after each quarter, and sales against the 2X goal
       trail: H.map((h, i) => ({ q: h.q, score: Math.round(H.slice(0, i + 1).reduce((s, x) => s + x.score.total, 0) / (i + 1) * 10) / 10, sales: h.result.sales })),
       startSales: start, sales: nowSales, x: Math.round(nowSales / start * 100) / 100, twoX: nowSales >= C.TWO_X * start,
-      targetsKept: H.filter(h => h.score.actualGrowth >= h.score.targetGrowth).length,
+      targetsKept: H.filter(h => h.score.met).length,
     };
   }).sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
 }
 
-function cleanDecision(d, q) {
+function cleanDecision(d) {
+  const ids = a => (Array.isArray(a) ? a.map(String).slice(0, 6) : []);
+  const txt = (x, n) => String(x || '').slice(0, n);
   return {
-    target: Math.round(Number(d.target) || 0),
-    focus: Array.isArray(d.focus) ? d.focus.map(String).slice(0, 5) : [],
-    mix: Object.fromEntries(Object.entries(d.mix || {}).map(([k, v]) => [String(k), String(v)])),
-    coins: Object.fromEntries(C.ACT_IDS.map(a => [a, Math.round(Number((d.coins || {})[a]) || 0)])),
-    nourish: q >= 3 && Array.isArray(d.nourish) ? d.nourish.map(String).slice(0, 3) : [],
-    idea: String(d.idea || '').slice(0, 1500),
+    target: Math.round(Number(d.target) || 0), grow: ids(d.grow).slice(0, 3), build: ids(d.build).slice(0, 3),
+    lead: Object.fromEntries(Object.entries(d.lead || {}).slice(0, 6).map(([k, v]) => [String(k), String(v)])),
+    acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, ids((d.acts || {})[a])])),
+    digital: Math.max(0, Math.min(2, Math.round(Number(d.digital) || 0))), ho: C.HO_SUPPORT.some(h => h.id === d.ho) ? d.ho : '',
+    idea: txt(d.idea, 1500), ideaWhy: txt(d.ideaWhy, 400), ideaHow: txt(d.ideaHow, 400), ideaGoal: txt(d.ideaGoal, 400),
   };
 }
 
@@ -134,7 +157,8 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.use('/audio', express.static(AUDIO_DIR, { maxAge: '7d' }));
 app.get('/api/meta', (req, res) => res.json({
   gameName: game().settings.gameName, engineVersion: C.ENGINE_VERSION, activities: C.ACTIVITIES, products: C.PRODUCTS, mixes: C.MIXES,
-  coinTotal: C.COIN_TOTAL, pulseMax: C.PULSE_MAX_MOVE, towns: C.TOWNS.map(t => ({ id: t.id, name: t.name, character: t.character, invites: t.invites, color: t.color })),
+  skus: C.SKUS, customerActs: C.CUSTOMER_ACTS, digitalLevels: C.DIGITAL_LEVELS, hoSupport: C.HO_SUPPORT, hoMinJump: C.HO_MIN_JUMP, targetBands: C.TARGET_BANDS.map(b => ({ ...b, max: b.max === Infinity ? null : b.max })), targetMax: C.TARGET_MAX,
+  pulseMax: C.PULSE_MAX_MOVES, twoX: C.TWO_X, towns: C.TOWNS.map(t => ({ id: t.id, name: t.name, character: t.character, invites: t.invites, color: t.color })),
   rivals: C.RIVALS, ideaTypes: C.IDEA_TYPES, dimensions: E.DIMENSIONS,
 }));
 
@@ -152,12 +176,15 @@ app.post('/api/login', (req, res) => {
   res.json({ ok: true });
 });
 app.post('/api/logout', (req, res) => { const t = req.cookies.bt_team; if (t) delete game().sessions[t]; res.clearCookie('bt_team'); store.save(); res.json({ ok: true }); });
-app.get('/api/me', requireTeam, (req, res) => res.json({ ...teamView(req.team), me: req.member }));
+app.get('/api/me', requireTeam, (req, res) => { const v = teamView(req.team); const cur = game().quarter ? tq(req.team, game().quarter) : null; v.draft = cur ? ((cur.proposals || []).filter(p => p.by === req.member).slice(-1)[0] || {}).decision || null : null; res.json({ ...v, me: req.member }); });
+// Budget preview for a target (the player screen shows it live as the slider moves).
+app.get('/api/budget', requireTeam, (req, res) => { const t = Number(req.query.target) || 0; res.json({ budget: E.budgetOf(req.team.state, t), jump: E.jumpOf(req.team.state, t), credible: req.team.state.credible !== false }); });
 
-app.post('/api/proposal', requireTeam, wrap(async (req, res) => {
+// Drafts are saved quietly as the player works, so a forgotten lock still uses their latest plan.
+app.post(['/api/draft', '/api/proposal'], requireTeam, wrap(async (req, res) => {
   const g = game(); const q = g.quarter;
   if (g.phase !== 'decide') throw new Error('Decisions are closed right now.');
-  const d = cleanDecision(req.body.decision || {}, q);
+  const d = cleanDecision(req.body.decision || {});
   const cur = tq(req.team, q);
   cur.proposals = cur.proposals.filter(p => p.by !== req.member);
   cur.proposals.push({ by: req.member, at: new Date().toISOString(), decision: d });
@@ -167,7 +194,7 @@ app.post('/api/proposal', requireTeam, wrap(async (req, res) => {
 app.post('/api/lock', requireTeam, wrap(async (req, res) => {
   const g = game(); const q = g.quarter; const team = req.team;
   if (g.phase !== 'decide') throw new Error('Decisions are closed right now.');
-  const d = cleanDecision(req.body.decision || {}, q);
+  const d = cleanDecision(req.body.decision || {});
   const errs = E.validate(townOf(team), team.state, d, q);
   if (errs.length) return res.status(400).json({ error: errs.join(' ') });
   const cur = tq(team, q);
@@ -211,10 +238,10 @@ app.post('/api/pulse', requireTeam, wrap(async (req, res) => {
   if (!cur.locked) throw new Error('Your team has no locked decision this quarter.');
   const b = req.body || {};
   const pulse = b.none ? null : {
-    moves: Object.fromEntries(C.ACT_IDS.map(a => [a, Math.round(Number((b.moves || {})[a]) || 0)])),
-    swapOut: b.swapOut || null, swapIn: b.swapIn || null, swapMix: b.swapMix || null,
+    moves: (Array.isArray(b.moves) ? b.moves : []).slice(0, C.PULSE_MAX_MOVES).map(m => ({ act: String(m.act || ''), from: String(m.from || ''), to: String(m.to || '') })).filter(m => m.act && m.from && m.to),
+    swapOut: b.swapOut || null, swapIn: b.swapIn || null, swapLead: b.swapLead || null,
   };
-  if (pulse) E.applyPulse(team.state, cur.locked.decision, pulse); // throws if not allowed
+  if (pulse) { const after = E.applyPulse(team.state, cur.locked.decision, pulse); const errs = E.validate(townOf(team), team.state, after, q); if (errs.length) throw new Error(errs.join(' ')); }
   cur.pulse = { by: req.member, at: new Date().toISOString(), change: pulse };
   store.audit(`${team.name}/${req.member}`, 'pulse', JSON.stringify(pulse));
   store.save(); res.json({ ok: true });
@@ -230,7 +257,7 @@ app.get(['/api/report/:q', '/api/report/:q/:teamId'], requireTeamOrAdmin, wrap(a
   const team = teamFor(req); const q = Number(req.params.q);
   const rep = team.quarters[q] && team.quarters[q].report;
   if (!rep || (!req.isAdmin && rep.status !== 'published')) throw new Error('This report is not published yet.');
-  res.json({ ...rep, visual: R.quarterVisual(team, q), facts: R.quarterFacts(team, q) });
+  res.json({ ...rep, visual: R.quarterVisual(team, q, game()), facts: R.quarterFacts(team, q, game()) });
 }));
 app.get(['/api/film', '/api/film/:teamId'], requireTeamOrAdmin, wrap(async (req, res) => {
   const team = teamFor(req);
@@ -315,9 +342,10 @@ app.post('/api/admin/test-sarvam', requireAdmin, wrap(async (req, res) => {
 app.post('/api/admin/teams', requireAdmin, wrap(async (req, res) => {
   const g = game();
   if (g.quarter > 0) throw new Error('Add teams before the game starts.');
-  const name = String(req.body.name || '').trim().slice(0, 40) || `Team ${g.teams.length + 1}`;
-  const used = g.teams.map(t => t.townId);
-  const townId = C.TOWNS.some(t => t.id === req.body.townId) ? req.body.townId : (C.TOWNS.find(t => !used.includes(t.id)) || C.TOWNS[0]).id;
+  const name = String(req.body.name || '').trim().slice(0, 40) || `Player ${g.teams.length + 1}`;
+  // Several players can share a town (that makes peer comparison fair); by default fill the emptiest town.
+  const count = id => g.teams.filter(t => t.townId === id && !t.revoked).length;
+  const townId = C.TOWNS.some(t => t.id === req.body.townId) ? req.body.townId : C.TOWNS.slice().sort((a, b) => count(a.id) - count(b.id))[0].id;
   const team = { id: crypto.randomBytes(5).toString('hex'), name, passkey: newPasskey(), townId, members: [], quarters: {}, history: [], film: null };
   team.state = E.initialState(townOf(team));
   g.teams.push(team); store.audit('admin', 'add team', name); store.save(); res.json({ ok: true, id: team.id });
@@ -354,12 +382,19 @@ app.post('/api/admin/deadline', requireAdmin, (req, res) => {
   g.deadline = m > 0 ? new Date(Date.now() + m * 60000).toISOString() : null; store.save(); res.json({ ok: true });
 });
 
-// A team that did not lock gets its newest valid proposal, else last quarter's plan adapted, else the par plan.
+// A player who did not lock gets their newest valid draft, else last quarter's plan adapted, else the par plan.
 function fallbackDecision(team, q) {
   const town = townOf(team); const cur = tq(team, q);
   for (const p of cur.proposals.slice().reverse()) if (!E.validate(town, team.state, p.decision, q).length) return p.decision;
   const last = team.history[team.history.length - 1];
-  if (last) { const d = { ...last.decision, nourish: q >= 3 ? last.decision.nourish || [] : [], idea: '' }; if (!E.validate(town, team.state, d, q).length) return d; }
+  if (last && last.decision.grow) {
+    const st = id => team.state.customers[id].status;
+    const all = [...last.decision.grow, ...(last.decision.build || [])];
+    const grow = all.filter(id => st(id) !== 'prospect').slice(0, 3), build = all.filter(id => st(id) === 'prospect').slice(0, 3), focus = [...grow, ...build];
+    const acts = Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, (last.decision.acts[a] || []).filter(id => focus.includes(id))]));
+    const d = { ...last.decision, grow, build, acts, lead: Object.fromEntries(focus.map(id => [id, last.decision.lead[id] || 'range'])), ho: '', idea: '', target: Math.max(0, Math.round((team.state.lastSales / team.state.startSales - 1) * 100) + 5) };
+    if (!E.validate(town, team.state, d, q).length) return d;
+  }
   return E.parDecision(town, team.state, q);
 }
 function lockMissing(q) {
@@ -373,8 +408,8 @@ app.post('/api/admin/challenge/:teamId', requireAdmin, wrap(async (req, res) => 
   const g = game(); if (g.phase !== 'decide') throw new Error('Challenges happen while teams are deciding.');
   const t = g.teams.find(x => x.id === req.params.teamId); if (!t) throw new Error('Team not found.');
   const cur = tq(t, g.quarter); if (!cur.locked) throw new Error('Challenge a team after it has locked.');
-  const now = cur.locked.decision.target, ask = Math.max(now + 1, Math.min(40, Math.round(Number(req.body.ask) || now + 5)));
-  if (ask > 40) throw new Error('This team is already at the maximum target.');
+  const now = cur.locked.decision.target, ask = Math.max(now + 1, Math.min(C.TARGET_MAX, Math.round(Number(req.body.ask) || now + 5)));
+  if (ask > C.TARGET_MAX) throw new Error('This player is already at the maximum target.');
   cur.challenge = { ask, from: now, note: String(req.body.note || '').slice(0, 200), status: 'open', at: new Date().toISOString() };
   store.audit('admin', 'challenge', `${t.name} +${now}% → +${ask}%`); store.save(); res.json({ ok: true, ask });
 }));
@@ -382,8 +417,8 @@ app.post('/api/admin/challenge-all', requireAdmin, wrap(async (req, res) => {
   const g = game(); if (g.phase !== 'decide') throw new Error('Challenges happen while teams are deciding.');
   const plus = Math.max(1, Math.min(20, Number(req.body.plus) || 5)); let n = 0;
   for (const t of g.teams.filter(x => !x.revoked)) {
-    const cur = tq(t, g.quarter); if (!cur.locked || cur.challenge || cur.locked.decision.target >= 40) continue;
-    const now = cur.locked.decision.target; cur.challenge = { ask: Math.min(40, now + plus), from: now, note: '', status: 'open', at: new Date().toISOString() }; n++;
+    const cur = tq(t, g.quarter); if (!cur.locked || cur.challenge || cur.locked.decision.target >= C.TARGET_MAX) continue;
+    const now = cur.locked.decision.target; cur.challenge = { ask: Math.min(C.TARGET_MAX, now + plus), from: now, note: '', status: 'open', at: new Date().toISOString() }; n++;
   }
   store.audit('admin', 'challenge all', `+${plus} points, ${n} teams`); store.save(); res.json({ ok: true, count: n });
 }));
@@ -423,7 +458,7 @@ app.post('/api/admin/quarter/resolve', requireAdmin, wrap(async (req, res) => {
     const decision = { ...cur.locked.decision, pulse: cur.pulse && cur.pulse.change ? cur.pulse.change : undefined };
     const idea = cur.idea && !cur.idea.pending ? cur.idea : { type: 'none', fit: 0 };
     const { result, state, finalDecision } = E.resolveQuarter(townOf(t), start, decision, q, { idea });
-    const score = E.score(t.townId, result, finalDecision, start.lastSales);
+    const score = E.score(t.townId, result, finalDecision, start.lastSales, start.startSales);
     const prospectsAtStart = Object.entries(start.customers).filter(([, s]) => s.status === 'prospect').map(([id]) => id);
     t.history = t.history.filter(h => h.q !== q);
     t.history.push({ q, decision: finalDecision, result, score, idea, prospectsAtStart, challenge: cur.challenge || null });

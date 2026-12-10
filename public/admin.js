@@ -19,7 +19,7 @@ function loginView() {
 }
 
 function render() {
-  const tabs = [['game', 'Run the game'], ['reports', 'Reports'], ['year', 'Year & films'], ['teams', 'Teams'], ['settings', 'Settings'], ['log', 'Log']];
+  const tabs = [['game', 'Run the game'], ['reports', 'Reports'], ['year', 'Year & films'], ['teams', 'Players'], ['settings', 'Settings'], ['log', 'Log']];
   $('#tabs').replaceChildren(...tabs.map(([id, t]) => h('button', { class: tab === id ? 'on' : '', onclick: () => { tab = id; editing = false; render(); } }, t)));
   const m = $('#main'); m.replaceChildren();
   ({ game: viewGame, reports: viewReports, year: viewYear, teams: viewTeams, settings: viewSettings, log: viewLog })[tab](m);
@@ -32,11 +32,11 @@ function nextAction() {
   if (q === 0) return [h('p', {}, 'Teams can log in and explore their towns. Start Quarter 1 when you have briefed the room.'), act('▶ Start Quarter 1', () => api('POST', '/api/admin/quarter/start', { minutes: Number($('#mins').value) || 0 })), minutes()];
   if (p === 'decide') {
     const locked = S.teams.filter(t => t.locked).length;
-    const btns = [h('p', {}, `${locked} of ${S.teams.length} teams locked. Teams that do not lock get their latest proposal (or last quarter's plan).`)];
+    const btns = [h('p', {}, `${locked} of ${S.teams.length} players locked. Players who do not lock get their latest draft (or last quarter's plan).`)];
     if (q >= 2) btns.push(act('⏸ Close decisions and open the mid-quarter pulse', () => api('POST', '/api/admin/quarter/pulse')), act('Skip the pulse and resolve', () => confirm('Resolve without a pulse?') && api('POST', '/api/admin/quarter/resolve', { skipPulse: true }), 'ghost'));
     else btns.push(act('✓ Close decisions and resolve Q1', () => confirm('Close decisions and calculate results?') && api('POST', '/api/admin/quarter/resolve', {})));
     btns.push(h('div', { class: 'rm' }, h('b', {}, '📣 Play the Regional Manager. '), 'Ask locked teams for more: accepting raises their target and unlocks a bigger coin budget; pushing back needs a reason.',
-      h('div', { class: 'row', style: { marginTop: '6px' } }, act('Challenge every locked team: +5 points', async () => { const r = await api('POST', '/api/admin/challenge-all', { plus: 5 }); toast(`${r.count} teams challenged`); }, 'ghost small'))));
+      h('div', { class: 'row', style: { marginTop: '6px' } }, act('Challenge every locked player: +5 points', async () => { const r = await api('POST', '/api/admin/challenge-all', { plus: 5 }); toast(`${r.count} players challenged`); }, 'ghost small'))));
     btns.push(h('div', { class: 'row', style: { marginTop: '8px' } }, minutes(), act('Set timer', () => api('POST', '/api/admin/deadline', { minutes: Number($('#mins').value) || 0 }), 'ghost small')));
     return btns;
   }
@@ -57,11 +57,11 @@ const minutes = () => h('span', { class: 'row small' }, 'Timer (min)', h('input'
 
 function viewGame(m) {
   m.append(h('div', { class: 'card' }, h('div', { class: 'row' }, h('h2', { class: 'grow' }, S.quarter ? `Quarter ${S.quarter} – ${PHASE[S.phase]}` : 'Ready to start'), S.deadline ? h('span', { class: 'pill gold' }, `Timer ends ${new Date(S.deadline).toLocaleTimeString()}`) : null), nextAction()));
-  m.append(h('div', { class: 'card', style: { marginTop: '14px', overflowX: 'auto' } }, h('h3', {}, 'Teams'),
-    h('table', { class: 't' }, h('tr', {}, ['Team', 'Town', 'Members', 'Status', 'Target', 'Big idea (AI judgement)'].map(x => h('th', {}, x))),
+  m.append(h('div', { class: 'card', style: { marginTop: '14px', overflowX: 'auto' } }, h('h3', {}, 'Players'),
+    h('table', { class: 't' }, h('tr', {}, ['Player', 'Town', 'Logged in as', 'Status', 'Target', 'Big idea (AI judgement)'].map(x => h('th', {}, x))),
       S.teams.map(t => h('tr', {},
         h('td', {}, h('b', {}, t.name), t.revoked ? h('span', { class: 'pill bad' }, 'revoked') : null), h('td', {}, t.town), h('td', { class: 'small' }, t.members.map(x => x.name).join(', ') || '—'),
-        h('td', {}, t.locked ? h('span', { class: 'pill good' }, `🔒 ${t.fallback ? 'auto' : t.locked.by}`) : h('span', { class: 'pill' }, `${t.proposals} proposals`), S.phase === 'pulse' ? h('div', { class: 'tiny' }, t.pulse ? (t.pulse.change ? 'adjusted' : 'kept plan') : 'pulse pending') : null),
+        h('td', {}, t.locked ? h('span', { class: 'pill good' }, `🔒 ${t.fallback ? 'auto' : t.locked.by}`) : h('span', { class: 'pill' }, t.proposals ? 'drafting' : 'not started'), S.phase === 'pulse' ? h('div', { class: 'tiny' }, t.pulse ? (t.pulse.change ? 'adjusted' : 'kept plan') : 'pulse pending') : null),
         h('td', {}, t.locked ? spct(t.locked.decision.target / 100) : '—', challengeCell(t)),
         h('td', { class: 'small', style: { maxWidth: '360px' } }, t.locked ? ideaCell(t) : '—'),
         )))));
@@ -76,8 +76,8 @@ function challengeCell(t) {
   const c = t.challenge;
   if (c) return h('div', { class: 'tiny', style: { marginTop: '4px', maxWidth: '200px' } }, `📣 asked +${c.ask}%: `,
     h('b', {}, { open: 'waiting', accepted: 'accepted ✓', declined: 'pushed back' }[c.status]), c.reason ? h('div', { class: 'muted' }, `“${c.reason}”`) : null);
-  if (S.phase !== 'decide' || !t.locked || t.locked.decision.target >= 40) return null;
-  const inp = h('input', { type: 'number', min: t.locked.decision.target + 1, max: 40, value: Math.min(40, t.locked.decision.target + 5), style: { width: '64px', padding: '4px' }, onfocus: () => { editing = true; } });
+  if (S.phase !== 'decide' || !t.locked || t.locked.decision.target >= META.targetMax) return null;
+  const inp = h('input', { type: 'number', min: t.locked.decision.target + 1, max: META.targetMax, value: Math.min(META.targetMax, t.locked.decision.target + 10), style: { width: '64px', padding: '4px' }, onfocus: () => { editing = true; } });
   return h('div', { class: 'row', style: { marginTop: '4px', gap: '4px' } }, inp, h('button', { class: 'ghost small', onclick: async () => { try { await api('POST', `/api/admin/challenge/${t.id}`, { ask: Number(inp.value) }); editing = false; toast(`${t.name} challenged to +${inp.value}%`); await load(); } catch (e) { toast(e.message, true); } } }, '📣 Challenge'));
 }
 function ideaCell(t) {
@@ -158,9 +158,13 @@ function filmEditor(t, room) {
 
 // ----------------------------------------------------------------------------- teams
 function viewTeams(m) {
-  const name = h('input', { placeholder: 'Team name' });
-  const town = h('select', {}, META.towns.map(t => h('option', { value: t.id, disabled: S.teams.some(x => x.townId === t.id) }, `${t.name} – ${t.character}`)));
-  if (!S.quarter) m.append(h('div', { class: 'card', onfocusin: () => { editing = true; } }, h('h3', {}, 'Add a team'), h('div', { class: 'row' }, h('div', { class: 'grow' }, name), h('div', { class: 'grow' }, town), act('Add team', async () => { await api('POST', '/api/admin/teams', { name: name.value, townId: town.value }); editing = false; }))));
+  const names = h('textarea', { placeholder: 'One name per line, e.g.\nAsha Rao\nVikram Singh', style: { minHeight: '110px' } });
+  const count = id => S.teams.filter(x => x.townId === id && !x.revoked).length;
+  const town = h('select', {}, h('option', { value: '' }, 'Spread players across towns'), META.towns.map(t => h('option', { value: t.id }, `${t.name} – ${t.character} (${count(t.id)} players)`)));
+  if (!S.quarter) m.append(h('div', { class: 'card', onfocusin: () => { editing = true; } }, h('h3', {}, 'Add players'),
+    h('p', { class: 'small muted' }, 'Each player runs their own copy of a town and gets their own passkey. Several players can share a town: they face exactly the same market, so their reports compare them fairly.'),
+    h('div', { class: 'row', style: { alignItems: 'flex-start' } }, h('div', { class: 'grow' }, names), h('div', { class: 'grow' }, town,
+      act('Add players', async () => { const list = names.value.split('\n').map(x => x.trim()).filter(Boolean); for (const n of list) await api('POST', '/api/admin/teams', { name: n, townId: town.value || undefined }); toast(`${list.length} players added`); editing = false; })))));
   m.append(h('div', { class: 'grid g2', style: { marginTop: '14px' } }, S.teams.map(t => h('div', { class: 'card' },
     h('div', { class: 'row' }, h('h3', { class: 'grow' }, t.name), t.revoked ? h('span', { class: 'pill bad' }, 'revoked') : null),
     h('div', { class: 'serif', style: { fontSize: '30px', letterSpacing: '.05em' } }, t.passkey), h('div', { class: 'small muted' }, `${t.town} · ${t.members.length} members: ${t.members.map(x => x.name).join(', ')}`),

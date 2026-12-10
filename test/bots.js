@@ -15,7 +15,7 @@ function play(townId, planner, ideaFor) {
     const idea = ideaFor ? ideaFor(q) : { type: 'none', fit: 0 };
     const prev = st.lastSales;
     const { result, state } = E.resolveQuarter(town, st, d, q, { idea });
-    qs.push({ result, score: E.score(townId, result, d, prev) });
+    qs.push({ result, score: E.score(townId, result, d, prev, st.startSales) });
     st = state;
   }
   const avg = k => qs.reduce((s, x) => s + x.score[k], 0) / 4;
@@ -28,16 +28,19 @@ const fails = [];
 for (const t of C.TOWNS) {
   const par = play(t.id, (town, st, q) => E.parDecision(town, st, q));
   const smart = play(t.id, (town, st, q) => smartPlan(town, st, q), goodIdea);
-  const sandbag = play(t.id, (town, st, q) => smartPlan(town, st, q, { target: 0 }), goodIdea);
-  const overreach = play(t.id, (town, st, q) => smartPlan(town, st, q, { target: 40 }), goodIdea);
+  const now = st => Math.max(0, Math.round((st.lastSales / st.startSales - 1) * 100));
+  const sandbag = play(t.id, (town, st, q) => smartPlan(town, st, q, { target: now(st) }), goodIdea);
+  const overreach = play(t.id, (town, st, q) => smartPlan(town, st, q, { target: Math.min(150, Math.round((st.lastSales * 1.45 / st.startSales - 1) * 100)) }), goodIdea); // always promises +45% a quarter
+  const rangeOnly = play(t.id, (town, st, q) => { const p = smartPlan(town, st, q); for (const k of Object.keys(p.lead)) p.lead[k] = 'range'; return p; }, goodIdea);
   const noProspects = play(t.id, (town, st, q) => smartPlan(town, st, q, { prospects: 0 }), goodIdea);
   const rnd = seeded(t.id.length * 7919);
   const randoms = Array.from({ length: 200 }, () => play(t.id, (town, st, q) => randomPlan(town, st, q, rnd)).total).sort((a, b) => a - b);
-  rows.push({ town: t.name, par: par.total.toFixed(1), parPct: par.pctPar.toFixed(2), smart: smart.total.toFixed(1), smartPct: smart.pctPar.toFixed(2), smartX: smart.x.toFixed(2), parX: par.x.toFixed(2), sandbag: sandbag.total.toFixed(1), overreach: overreach.total.toFixed(1), noProsp: noProspects.total.toFixed(1), randMed: randoms[100].toFixed(1), rand90: randoms[180].toFixed(1) });
+  rows.push({ town: t.name, par: par.total.toFixed(1), parPct: par.pctPar.toFixed(2), smart: smart.total.toFixed(1), smartPct: smart.pctPar.toFixed(2), smartX: smart.x.toFixed(2), parX: par.x.toFixed(2), sandbag: sandbag.total.toFixed(1), overreach: overreach.total.toFixed(1), noProsp: noProspects.total.toFixed(1), range: rangeOnly.total.toFixed(1), rangeX: rangeOnly.x.toFixed(2), randMed: randoms[100].toFixed(1), rand90: randoms[180].toFixed(1) });
   if (!(smart.total > sandbag.total + 3)) fails.push(`${t.name}: sandbagging (${sandbag.total.toFixed(1)}) should score clearly below a stretching target (${smart.total.toFixed(1)})`);
   if (!(smart.total > overreach.total + 3)) fails.push(`${t.name}: overreach (${overreach.total.toFixed(1)}) should score clearly below a realistic stretch (${smart.total.toFixed(1)})`);
   if (!(smart.total > randoms[180])) fails.push(`${t.name}: smart play (${smart.total.toFixed(1)}) should beat 90% of random plans (${randoms[180].toFixed(1)})`);
   if (!(smart.pctPar > 1.1)) fails.push(`${t.name}: smart play should beat par by 10%+ (got ${smart.pctPar.toFixed(2)})`);
+  if (!(smart.total > rangeOnly.total + 2)) fails.push(`${t.name}: reading customers and leading with the right product (${smart.total.toFixed(1)}) should beat the full range everywhere (${rangeOnly.total.toFixed(1)})`);
   if (!(smart.total > noProspects.total)) fails.push(`${t.name}: ignoring new customers (${noProspects.total.toFixed(1)}) should not beat a balanced plan (${smart.total.toFixed(1)})`);
 }
 console.table(rows);

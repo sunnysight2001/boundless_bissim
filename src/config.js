@@ -1,17 +1,20 @@
 // BOUNDLESS v2 – game content: towns, customers, products, activities, news and rivals.
 // All money is in ₹ lakh per quarter.
 
-const ENGINE_VERSION = '2.0.0';
+const ENGINE_VERSION = '3.0.0';
 const QUARTERS = 4;
 
+// Activities. Most go to named customers (cost = coins per customer); Digital is town-wide, bought in levels.
 const ACTIVITIES = [
-  { id: 'sampling', name: 'Sampling', icon: '🍫', img: 'products/sampling.jpg', blurb: 'Let shoppers taste. Strong where people try new things.' },
-  { id: 'display', name: 'Shelf display', icon: '🗄️', img: 'products/shelf-display.jpg', blurb: 'Win the eye-level shelf. Strong in busy self-service stores.' },
-  { id: 'scheme', name: 'Retailer scheme', icon: '🤝', blurb: 'Extra margin or free goods for the retailer. Moves volume, costs profit.' },
-  { id: 'event', name: 'Local event', icon: '🎪', img: 'news/town-fair.jpg', blurb: 'Be where the crowd is: fairs, fests, sports days.' },
-  { id: 'digital', name: 'Digital', icon: '📱', img: 'news/viral-trend.jpg', blurb: 'Social posts, WhatsApp groups, delivery apps.' },
-  { id: 'visits', name: 'Extra visits', icon: '🚶', blurb: 'More calls, better relationships, faster problem solving.' },
+  { id: 'sampling', name: 'Sampling', icon: '🍫', img: 'products/sampling.jpg', cost: 10, blurb: 'Let shoppers taste. Strong where people try new things.' },
+  { id: 'display', name: 'Shelf display', icon: '🗄️', img: 'products/shelf-display.jpg', cost: 8, blurb: 'Win the eye-level shelf. Strong in busy self-service stores.' },
+  { id: 'scheme', name: 'Retailer scheme', icon: '🤝', cost: 12, blurb: 'Extra margin or free goods for the retailer. Moves volume, costs profit.' },
+  { id: 'event', name: 'Local event', icon: '🎪', img: 'news/town-fair.jpg', cost: 15, blurb: 'Be where the crowd is: fairs, fests, sports days.' },
+  { id: 'visits', name: 'Extra visits', icon: '🚶', cost: 5, blurb: 'More calls: better relationships and faster problem solving.' },
+  { id: 'digital', name: 'Digital', icon: '📱', img: 'news/viral-trend.jpg', cost: 15, townWide: true, blurb: 'Social posts, WhatsApp groups, delivery apps. Reaches the whole town.' },
 ];
+const CUSTOMER_ACTS = ['sampling', 'display', 'scheme', 'event', 'visits'];
+const DIGITAL_LEVELS = [{ level: 0, name: 'None', coins: 0 }, { level: 1, name: 'Basic', coins: 15 }, { level: 2, name: 'Strong', coins: 30 }];
 const ACT_IDS = ACTIVITIES.map(a => a.id);
 
 const PRODUCTS = [
@@ -23,6 +26,7 @@ const PRODUCTS = [
   { id: 'nourish', name: 'Nourish Cacao', kind: 'new', img: 'products/nourish-cacao.jpg', launchQuarter: 3 },
 ];
 
+// Product focus is a lead SKU per customer; these mix groups are derived from it for news cards and charts.
 const MIXES = {
   everyday: { name: 'Everyday push', premiumShare: 0.15, margin: 0.32 },
   balanced: { name: 'Balanced', premiumShare: 0.35, margin: 0.35 },
@@ -184,7 +188,7 @@ const SHARED_NEWS = {
   ],
   4: [
     { id: 'rule', title: 'New rule: no promotions near schools', text: 'From this quarter, no sampling or events within 100 metres of any school.', img: 'news/new-rule-notice.jpg', kind: 'threat',
-      test: { avoid: { tag: 'school', activities: ['sampling', 'event'], max: 10 } }, effect: { tag: 'school', loss: 0.15 },
+      test: { avoid: { tag: 'school', activities: ['sampling', 'event'], max: 0 } }, effect: { tag: 'school', loss: 0.15 },
       spotted: 'You changed the school plan in time and stayed within the rule.', missed: 'You kept promoting at a school. It was stopped and cost goodwill.' },
   ],
 };
@@ -304,17 +308,32 @@ const IDEA_TYPES = {
 const IDEA_CAP = 0.10;
 
 const SCORE_WEIGHTS = { business: 60, target: 20, smart: 20 };
-const COIN_TOTAL = 100;
 // Engine tuning (kept in one place so calibration is easy to see).
-const TUNE = { respScale: 40, lift: 0.32, winStart: 0.6, winCap: 1.3, busRange: 0.6 };
-// Bold targets get backing: the bigger the promise, the bigger the budget. 0–14% → 100 coins, then +15 for every 5 points, up to 160 at +30%.
-const coinBudget = target => Math.min(160, 100 + 15 * Math.max(0, Math.floor((Number(target) - 10) / 5)));
+const TUNE = { pushScale: 3.0, lift: 0.2, win: 0.8, winStart: 0.6, winCap: 1.3, busRange: 1.0, cross: 0.2, digital: 0.02, campaign: 0.02 };
+// Targets are cumulative: sales this quarter compared with the quarter before the game. +100% = 2X.
+const TARGET_MAX = 150;
+const TARGET_BANDS = [
+  { id: 'safe', label: 'Safe', max: 20, line: 'Conservative. Easy to defend, but it asks little of you.' },
+  { id: 'stretch', label: 'Stretch', max: 40, line: 'Challenging but achievable with a sharp plan.' },
+  { id: 'bold', label: 'Bold', max: 60, line: 'Highly ambitious. Your customers, products and activities must all pull their weight.' },
+  { id: 'verybold', label: 'Very Bold', max: Infinity, line: 'Exceptional ambition. Only a plan that wins new customers and unlocks new products gets here.' },
+];
+const targetBand = t => TARGET_BANDS.find(b => Number(t) <= b.max);
+// Bold plans get backing: the budget grows with the jump you promise over last quarter's sales.
+// Head Office trusts managers who deliver: miss last quarter's target by more than 5% and the extra is halved.
+function budgetFor(target, lastSales, startSales, credible = true) {
+  const jump = startSales * (1 + Number(target) / 100) / lastSales - 1;
+  const extra = 5 * Math.round(Math.max(0, jump - 0.05) * 60 * (credible ? 1 : 0.5));
+  return Math.min(200, 100 + extra);
+}
+const promisedJump = (target, lastSales, startSales) => startSales * (1 + Number(target) / 100) / lastSales - 1;
 // The 2X challenge: end the year selling twice what the town sold in the quarter before the game.
 const TWO_X = 2;
-const PULSE_MAX_MOVE = 20;
-const FIXED_COSTS = 9; // ₹ lakh per quarter: team, travel and the 100 Cocoa Coins
+const PULSE_MAX_MOVES = 2;
+const FIXED_COSTS = 5;     // ₹ lakh per quarter: your salary, travel, distributor costs
+const COIN_VALUE = 0.04;   // ₹ lakh per Cocoa Coin spent (₹4,000); unspent coins stay in profit
 const NATURAL_GROWTH = 0.02;
-const NATURAL_TARGET = 0.05; // the town's 'natural' quarter growth shown to teams; ambition is measured above it
+const NATURAL_TARGET = 0.05; // the town's 'natural' quarter growth
 
 function townNews(townId, q) {
   const list = [...(SHARED_NEWS[q] || [])];
@@ -325,5 +344,6 @@ function townNews(townId, q) {
 
 module.exports = {
   ENGINE_VERSION, QUARTERS, ACTIVITIES, ACT_IDS, PRODUCTS, MIXES, STORE_TYPES, EXISTING_SLOTS, PROSPECT_SLOTS, TOWNS, RIVALS,
-  SHARED_NEWS, FLASH_NEWS, TOWN_NEWS, IDEA_TYPES, IDEA_CAP, SCORE_WEIGHTS, COIN_TOTAL, TUNE, coinBudget, TWO_X, PULSE_MAX_MOVE, FIXED_COSTS, NATURAL_GROWTH, NATURAL_TARGET, townNews,
+  SHARED_NEWS, FLASH_NEWS, TOWN_NEWS, IDEA_TYPES, IDEA_CAP, SCORE_WEIGHTS, TUNE, TARGET_MAX, TARGET_BANDS, targetBand, budgetFor, promisedJump, TWO_X, PULSE_MAX_MOVES,
+  FIXED_COSTS, COIN_VALUE, NATURAL_GROWTH, NATURAL_TARGET, townNews, CUSTOMER_ACTS, DIGITAL_LEVELS, ...require('./intel'),
 };

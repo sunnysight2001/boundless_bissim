@@ -1,4 +1,4 @@
-// End-to-end API test: admin sets up 3 teams, they play four quarters (with pulses), reports, films and profiles.
+// End-to-end API test: admin sets up 4 players (two share a town), they play four quarters (with pulses), reports, films and profiles.
 // Runs without API keys (template text, no voice). Uses a throwaway data folder.
 const os = require('os'); const path = require('path'); const fs = require('fs');
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'boundless-e2e-'));
@@ -28,17 +28,16 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const admin = client();
     assert((await admin('POST', '/api/admin/login', { password: 'nope' })).status === 401, 'wrong password rejected');
     assert((await admin('POST', '/api/admin/login', { password: 'test-admin' })).data.ok, 'admin login');
-    for (const [name, townId] of [['Cocoa Kings', 'college'], ['Bean Team', 'market'], ['Choco Crew', 'tech']]) await admin('POST', '/api/admin/teams', { name, townId });
+    for (const [name, townId] of [['Asha', 'college'], ['Vikram', 'market'], ['Neha', 'tech'], ['Kabir', 'college']]) await admin('POST', '/api/admin/teams', { name, townId });
     let st = (await admin('GET', '/api/admin/state')).data;
-    assert(st.teams.length === 3, 'three teams');
+    assert(st.teams.length === 4, 'four players');
     assert(!JSON.stringify(st.settings).includes('claudeKey"'), 'keys never returned');
 
     const players = [];
     for (const t of st.teams) {
-      const a = client(), b = client();
-      assert((await a('POST', '/api/login', { passkey: t.passkey, name: 'Asha' })).data.ok, 'player login');
-      await b('POST', '/api/login', { passkey: t.passkey, name: 'Vikram' });
-      players.push({ t, a, b });
+      const a = client();
+      assert((await a('POST', '/api/login', { passkey: t.passkey, name: t.name })).data.ok, 'player login');
+      players.push({ t, a, b: a });
     }
     assert((await client()('POST', '/api/login', { passkey: 'COCOA-XXXX', name: 'x' })).status === 401, 'bad passkey');
 
@@ -49,26 +48,35 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         assert(me.quarter === q && me.phase === 'decide', 'decide phase');
         assert(me.news.length >= 1 && me.news.every(n => n.kind === undefined), 'news shown without hidden meaning');
         const town = E.buildTown(me.town.id);
-        const state = { customers: Object.fromEntries(me.town.customers.map(c => [c.id, { status: c.status, progress: c.progress, fatigue: c.fatigue, lastSales: c.lastSales }])), copied: me.copiedActivity ? [{ activity: me.copiedActivity, fromQ: q - 1 }] : [], ideaTypes: [], lastSales: me.lastSales };
-        const plan = smartPlan(town, state, q, { target: 15 });
+        if (q === 1) {
+          const c0 = me.town.customers[0];
+          assert(me.town.intel && me.town.intel.history.length === 3 && me.town.products.length === 6, 'town intelligence and products');
+          assert(c0.visit && c0.visit.observation && c0.rel > 0 && c0.visitors > 0 && c0.fit === undefined && c0.intel === undefined, 'customer profile without hidden numbers');
+        } else assert(me.snapshot && me.snapshot.q === q - 1, 'last-quarter snapshot');
+        const state = { customers: Object.fromEntries(me.town.customers.map(c => [c.id, { status: c.status, progress: c.progress, fatigue: c.fatigue, lastSales: c.lastSales, rel: c.rel }])), copied: me.copiedActivity ? [{ activity: me.copiedActivity, fromQ: q - 1 }] : [], ideaTypes: [], lastSales: me.lastSales, startSales: me.startSales, credible: me.credible };
+        const plan = smartPlan(town, state, q, { target: Math.round(me.cumulative * 100) + 12, ho: false });
         plan.idea = i === 2 ? '' : 'Run a Cacao Nation tasting stall at the town fair with a selfie corner and a quiz for families, and give winners a mini pack.';
-        const prop = await p.b('POST', '/api/proposal', { decision: { ...plan, target: 30 } });
-        assert(prop.data.ok, 'proposal saved');
-        if (i === 1 && q === 2) continue; // this team forgets to lock once → fallback
-        const bad = await p.a('POST', '/api/lock', { decision: { ...plan, coins: { ...plan.coins, sampling: plan.coins.sampling + 5 } } });
-        assert(bad.status === 400 && /115/.test(bad.data.error), 'coins must total the budget the target earns');
+        plan.ideaWhy = 'Families at the fair'; plan.ideaHow = 'A stall, sampling and a quiz'; plan.ideaGoal = 'Two new stores and more family packs';
+        const prop = await p.b('POST', '/api/draft', { decision: plan });
+        assert(prop.data.ok, 'draft saved');
+        if (i === 1 && q === 2) continue; // this player forgets to lock once → fallback
+        const greedy = { ...plan, acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, [...plan.grow, ...plan.build]])), digital: 2 };
+        const bad = await p.a('POST', '/api/lock', { decision: greedy });
+        assert(bad.status === 400 && /Cocoa Coins/.test(bad.data.error), 'a plan cannot spend more than the budget');
         const lock = await p.a('POST', '/api/lock', { decision: plan });
         assert(lock.data.ok, `lock Q${q}: ${lock.data.error}`);
-        // Q3: the Regional Manager challenges. Team 0 accepts (bigger target, bigger budget, re-lock); team 2 pushes back.
+        // Q3: the Regional Manager challenges. Player 0 accepts (bigger target, bigger budget, re-lock); player 2 pushes back.
         if (q === 3 && (i === 0 || i === 2)) {
-          assert((await admin('POST', `/api/admin/challenge/${p.t.id}`, { ask: 25 })).data.ok, 'challenge sent');
+          const ask = plan.target + 10;
+          assert((await admin('POST', `/api/admin/challenge/${p.t.id}`, { ask })).data.ok, 'challenge sent');
           const seen = (await p.a('GET', '/api/me')).data.challenge;
-          assert(seen && seen.status === 'open' && seen.ask === 25, 'team sees the challenge');
+          assert(seen && seen.status === 'open' && seen.ask === ask, 'player sees the challenge');
           if (i === 0) {
             const acc = await p.a('POST', '/api/challenge', { accept: true });
             assert(acc.data.ok && !(await p.a('GET', '/api/me')).data.locked, 'accepting unlocks the plan');
-            const big = smartPlan(town, state, q, { target: 25 }); big.idea = plan.idea;
-            assert(Object.values(big.coins).reduce((x, y) => x + y, 0) === C.coinBudget(25), 'bigger budget');
+            const b1 = (await p.a('GET', `/api/budget?target=${plan.target}`)).data.budget, b2 = (await p.a('GET', `/api/budget?target=${ask}`)).data.budget;
+            assert(b2 > b1, 'bigger target, bigger budget');
+            const big = smartPlan(town, state, q, { target: ask, ho: false }); big.idea = plan.idea;
             assert((await p.a('POST', '/api/lock', { decision: big })).data.ok, 're-lock with the bigger budget');
           } else {
             assert((await p.a('POST', '/api/challenge', { accept: false, reason: 'no' })).status === 400, 'push back needs a reason');
@@ -81,10 +89,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         assert((await admin('POST', '/api/admin/quarter/pulse', {})).data.ok, 'open pulse');
         const me = (await players[0].a('GET', '/api/me')).data;
         assert(me.phase === 'pulse' && me.flash && me.preview && typeof me.preview.monthSales === 'number', 'pulse preview + flash');
-        const tooMuch = await players[0].a('POST', '/api/pulse', { moves: { sampling: -30, digital: 30 } });
-        assert(tooMuch.status === 400, 'pulse move capped at 20');
-        const from = Object.entries(me.locked.decision.coins).sort((x, y) => y[1] - x[1])[0][0];
-        const ok = await players[0].a('POST', '/api/pulse', { moves: { [from]: -10, digital: 10 } });
+        const d = me.locked.decision, focus = [...d.grow, ...d.build];
+        const a = C.CUSTOMER_ACTS.find(x => d.acts[x].length && focus.some(id => !d.acts[x].includes(id)));
+        const bogus = await players[0].a('POST', '/api/pulse', { moves: [{ act: a, from: 'nobody', to: focus[0] }] });
+        assert(bogus.status === 400, 'pulse moves must be real');
+        const ok = await players[0].a('POST', '/api/pulse', { moves: [{ act: a, from: d.acts[a][0], to: focus.find(id => !d.acts[a].includes(id)) }] });
         assert(ok.data.ok, 'pulse move: ' + ok.data.error);
         assert((await players[1].a('POST', '/api/pulse', { none: true })).data.ok, 'pulse no change');
       }
@@ -98,10 +107,18 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       const pub = await admin('POST', '/api/admin/quarter/publish', {});
       assert(pub.data.ok, 'publish: ' + pub.data.error);
       const rep = (await players[0].a('GET', `/api/report/${q}`)).data;
-      assert(rep.headline === 'Edited headline' && rep.visual && rep.visual.score.total > 0, 'team sees published report');
+      assert(rep.headline === 'Edited headline' && rep.visual && rep.visual.score.total > 0, 'player sees published report');
+      const v = rep.visual;
+      assert(typeof v.summary === 'string' && v.summary.length > 80, 'executive summary');
+      assert(v.insights.activities.length && v.insights.activities.every(x => x.learning), 'activity effectiveness with learnings');
+      assert(v.relationships.length && v.relationships.some(x => x.voice), 'relationships with customer voice');
+      assert(v.skus.rows.length >= 4 && v.skus.customers.length, 'product report');
+      assert(v.peers && v.peers.sameTown.length === 2, 'peers from the same town');
+      if (q === 2) assert(v.survey && v.survey.rivals.length === 3, 'Q2 market survey');
+      if (q === 3) assert(v.lookBack && typeof v.lookBack.story === 'string', 'Q3 look-back');
       assert((await players[0].a('GET', `/api/report/${q}/${st.teams[1].id}`)).status === 400, 'cannot see another team');
       const room = (await admin('GET', `/api/admin/room/${q}`)).data;
-      assert(room.teams.length === 3 && room.text.patterns.length === 3, 'room report');
+      assert(room.teams.length === 4 && room.text.patterns.length === 3, 'room report');
       const lines = st.teams.map(t => `${t.name}: ${t.history.find(h => h.q === q).score.total} (${Math.round(t.history.find(h => h.q === q).score.pctPar * 100)}% par)`);
       console.log(`Q${q}  ` + lines.join('  |  '));
     }
@@ -115,10 +132,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const film = (await players[0].a('GET', '/api/film')).data;
     assert(film.year && film.year.quarters.length === 4, 'team film data');
     const prof = (await players[0].a('GET', '/api/profile')).data;
-    assert(prof.members.length === 2 && prof.dims.year.Ambition >= 0 && prof.style.name && typeof prof.town === 'string', 'profile');
+    assert(prof.members.length === 1 && prof.dims.year.Ambition >= 0 && prof.style.name && typeof prof.town === 'string', 'profile');
     console.log('Profile:', prof.team, '→', prof.style.name, JSON.stringify(prof.dims.year));
     const rf = (await admin('GET', '/api/admin/roomfilm')).data;
-    assert(rf.teams.length === 3 && rf.quarters.length === 4, 'room film data');
+    assert(rf.teams.length === 4 && rf.quarters.length === 4, 'room film data');
     console.log('\nEnd-to-end test passed.');
   } catch (e) { console.error(e.stack); process.exitCode = 1; } finally { server.close(); }
 })();

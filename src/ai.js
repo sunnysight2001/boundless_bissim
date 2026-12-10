@@ -71,14 +71,15 @@ async function quarterScript(settings, facts) {
   if (!claudeKey(settings)) return { ...fallback, source: 'template' };
   try {
     const out = await ask(settings, `${VOICE_RULES}
-Write exactly 7 paragraphs, one per scene, 200-260 words in total, each 2-3 short sentences:
-1 the quarter in one line (quarter score, % of par; say par is what a sensible plan gets in this town),
-2 the target: promised vs delivered, and what that says (natural town growth is target.natural),
-3 scorecard (sales, profit, existing vs new customers, premium share),
-4 customers: the star customer, new wins, the big idea's reach,
-5 Cocoa Coins: where most coins went and how well they suited the chosen stores (coinFit),
-6 the news: opportunity taken, or "Oops, you missed it",
-7 one thing that went right (wentWell), one thing to fix (toFix) and one tip for next quarter (tipsForNextQuarter), ending with one question for the team; if watchOut.finalQuarter is true, end by linking the lesson to their own territories instead of next quarter.
+Write exactly 7 paragraphs, one per scene, 220-300 words in total, each 2-3 short sentences. Connect intention to outcome: say WHY things happened.
+1 the quarter in one line (quarter score, % of par; par is what a sensible plan gets in this town) and the gist of the summary,
+2 the target: its band (Safe, Stretch, Bold, Very Bold), promised vs delivered, and what that says,
+3 the numbers: sales, profit, new-customer sales and which product grew (topProduct),
+4 customers: wins, and one customer's own voice from relationships (quote it), with why the relationship moved,
+5 activities: one that worked and one that did not, using whatHappened and learning (why it worked or failed),
+6 the news (opportunity taken, or "Oops, you missed it") and the big idea's verdict,
+7 one thing that went right (wentWell), one to fix (toFix) and one tip (tipsForNextQuarter); if lookBack is given, mention it; end with one question; if watchOut.finalQuarter is true, link the lesson to their own territories instead of next quarter.
+Speak to one manager ("you"), not a team.
 Plain words a new sales manager understands at once; no jargon.
 Also a headline of at most 9 words.
 ${settings.narrationLanguage === 'hinglish' ? 'Write in natural Hinglish (Roman script), mostly English with everyday Hindi phrases.' : ''}
