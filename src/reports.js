@@ -4,6 +4,7 @@
 // the Q3 look-back at whether earlier lessons were acted on.
 const C = require('./config');
 const E = require('./engine');
+const K = require('./competencies');
 
 const L = x => `₹${(Math.round(x * 10) / 10).toLocaleString('en-IN')} lakh`;
 const P = x => `${Math.round(x * 100)}%`;
@@ -189,25 +190,20 @@ function thinkBigReview(team, q) {
 }
 
 // ----------------------------------------------------------------------------- persona after each quarter (the spider graph)
-const DIM_TIP = {
-  'Ambition': 'Think bigger: promise a jump you have to stretch for, then build the plan that carries it.',
-  'Realism': 'Check the plan can carry the promise: the right customers, products and activities for the number.',
-  'Risk appetite': 'Back new ground: build at least one or two prospects, and promise a real jump.',
-  'Innovation': 'Use a sharp big idea and lead with the product a customer’s shoppers are asking for.',
-  'Customer balance': 'Balance growing today’s customers with building tomorrow’s.',
-  'Agility': 'Read the news cards and act on them in your plan.',
-  'Discipline': 'Rest tired activities, and spend coins only where they work hard.',
-  'Value focus': 'Push premium products where shoppers want them, and watch profit, not just sales.',
-};
-function personaFor(team, q) {
+// The spider graph shows six competencies (src/competencies.js), each built from one or two of the eight measures.
+function personaFor(team, q, game) {
   const H = team.history.filter(h => h.q <= q);
   const d = E.profileDims(H), now = d.last, prev = H.length > 1 ? E.profileDims(H.slice(0, -1)).last : null;
   const style = E.leaderStyle(now);
-  const ranked = E.DIMENSIONS.slice().sort((a, b) => now[b] - now[a]);
-  const moves = prev ? E.DIMENSIONS.map(k => ({ dim: k, from: prev[k], to: now[k], move: now[k] - prev[k] })).sort((a, b) => b.move - a.move) : [];
-  const grow = ranked[ranked.length - 1] === 'Ambition' || now.Ambition < 50 ? 'Ambition' : ranked[ranked.length - 1];
-  const say = `Your leadership persona this quarter: ${style.name}. ${style.line} Your strongest side was ${ranked[0].toLowerCase()}.${moves[0] && moves[0].move >= 10 ? ` You grew most in ${moves[0].dim.toLowerCase()}.` : ''} To grow next: ${DIM_TIP[grow]}`;
-  return { now, prev, soFar: d.year, style: { name: style.name, line: style.line }, strengths: ranked.slice(0, 2), grow: { dim: grow, tip: DIM_TIP[grow] }, moves: moves.filter(m => Math.abs(m.move) >= 10).slice(0, 3).concat(moves.filter(m => m.move <= -10).slice(-1)).filter((m, i, a) => a.indexOf(m) === i), say };
+  const room = game ? K.roomAverage(game.teams, q) : null;
+  const pr = K.profile({ team, q, town: townOf(team.townId), dimsNow: now, dimsPrev: prev, room, activities: activityReport(team, q) });
+  const moves = pr.prev ? K.NAMES.map(k => ({ dim: k, from: pr.prev[k], to: pr.now[k], move: pr.now[k] - pr.prev[k] })).sort((a, b) => b.move - a.move) : [];
+  const say = `You led as ${style.name} this quarter. ${style.line} Your strongest area was ${pr.strongest.toLowerCase()}.${pr.watch ? ` Watch out: ${pr.watch.overused.split('. ')[0].replace(/\.$/, '')}.` : ''} To grow next: ${pr.grow.dim.toLowerCase()}.`;
+  return {
+    now: pr.now, prev: pr.prev, room: pr.room, dims: now, soFar: K.fromDims(d.year), style: { name: style.name, line: style.line },
+    items: pr.items, strengths: pr.items.slice().sort((a, b) => b.score - a.score).slice(0, 2).map(x => x.name), watch: pr.watch, grow: pr.grow,
+    moves: moves.filter(m => Math.abs(m.move) >= 10).slice(0, 3), say,
+  };
 }
 
 // ----------------------------------------------------------------------------- big idea
@@ -556,7 +552,7 @@ function quarterVisual(team, q, game) {
     }),
     news: r.news, copiedNext: r.copiedNext, activities: C.ACTIVITIES.map(a => ({ id: a.id, name: a.name, icon: a.icon })),
     coins: d.coins, idea: d.idea ? { text: d.idea, type: h.idea.type, fit: h.idea.fit, sales: r.ideaSales, summary: h.idea.summary || '' } : null,
-    insights: quarterInsights(team, q), summary: execSummary(team, q), relationships: relationships(team, q), skus: skuReport(team, q), bigIdea: bigIdeaReview(team, q), persona: personaFor(team, q), thinkBig: thinkBigReview(team, q),
+    insights: quarterInsights(team, q), summary: execSummary(team, q), relationships: relationships(team, q), skus: skuReport(team, q), bigIdea: bigIdeaReview(team, q), persona: personaFor(team, q, game), thinkBig: thinkBigReview(team, q),
     rm: rmChallenge(team, q), peers: game ? peers(game, team, q) : null, survey: q === 2 ? marketSurvey(team, q) : null, lookBack: q >= 3 ? retrospective(team, q) : null,
   };
 }
@@ -602,6 +598,7 @@ function yearFacts(team) {
     hiddenFound: [...new Set(H.flatMap(h => h.result.rows.filter(x => x.cross > 0.3 && hasL(x.lead, x.hidden)).map(x => x.name)))],
     newsSpotted: `${allNews.filter(n => n.ok).length} of ${allNews.length}`,
     style: style.name, styleLine: style.line, dimensions: dims.year, firstQuarter: dims.first, lastQuarter: dims.last,
+    competencies: K.fromDims(dims.year), competenciesFirst: K.fromDims(dims.first),
   };
 }
 
@@ -641,7 +638,9 @@ function templateProfile(f) {
     'Discipline': 'Coins went where they did not pay back. Spend where customers respond.',
     'Value focus': 'Volume came at the cost of value. Ask which product each customer really wants.',
   };
-  return { strengths: ranked.slice(0, 3).map(([k]) => S[k]), watchouts: ranked.slice(-2).map(([k]) => W[k]) };
+  const comp = f.competencies ? Object.entries(f.competencies).sort((a, b) => b[1] - a[1])[0] : null;
+  const over = comp && comp[1] >= K.WATCH_AT ? K.COMPETENCIES.find(c => c.name === comp[0]) : null;
+  return { strengths: ranked.slice(0, 3).map(([k]) => S[k]), watchouts: [...(over ? [`${over.name} is your strongest area. ${over.overused}`] : []), ...ranked.slice(-2).map(([k]) => W[k])].slice(0, 2) };
 }
 
 // ----------------------------------------------------------------------------- room

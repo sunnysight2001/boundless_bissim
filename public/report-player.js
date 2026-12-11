@@ -116,12 +116,39 @@ function skuChart(rows, W = 760) {
   return hbars(rows.filter(r => r.sales > 0 || r.prev > 0).map((r, i) => ({ label: r.name, value: r.sales, color: SERIES[i % SERIES.length], note: `${r.growth == null ? 'new' : spct(r.growth)} on last quarter, ${pct(r.contribution)} of our sales` })), { fmt: x => lakh(x), width: W });
 }
 
-// Persona radar: this quarter (filled) against last quarter (dashed).
+// Persona radar: six competencies, this quarter (filled) against last quarter (dashed) and the room average (dotted).
+const COMPS = () => (META.competencies || []).map(c => c.name);
 function personaRadar(P, size = 380) {
   const sets = [];
+  if (P.room) sets.push({ name: 'Room average', color: 'var(--copper)', dash: '1 5', values: P.room });
   if (P.prev) sets.push({ name: 'Last quarter', color: 'var(--ink-2)', dash: '4 4', values: P.prev });
-  sets.push({ name: 'This quarter', color: 'var(--s1)', fill: 'var(--s1)', values: P.now });
-  return radar(META.dimensions, sets, { size });
+  sets.push({ name: 'This quarter', color: 'var(--teal)', fill: 'var(--teal)', values: P.now });
+  return radar(COMPS(), sets, { size, scores: P.now });
+}
+function personaLegend(P) {
+  return h('div', { class: 'row small', style: { gap: '14px', justifyContent: 'center' } },
+    h('span', {}, h('i', { class: 'sw', style: { background: 'var(--teal)' } }), 'This quarter'),
+    P.prev ? h('span', {}, h('i', { class: 'sw', style: { background: 'var(--ink-2)' } }), 'Last quarter (dashed)') : null,
+    P.room ? h('span', {}, h('i', { class: 'sw', style: { background: 'var(--copper)' } }), 'Room average (dotted)') : null);
+}
+const sgn = n => `${n >= 0 ? '+' : '−'}${Math.abs(n)}`;
+// One competency: score, change, the model it is aligned with, what shapes it, and this quarter's evidence.
+function compBlock(c) {
+  const chip = (n, label) => n == null ? null : h('span', { class: `dl ${n >= 0 ? 'up' : 'dn'}` }, `${sgn(n)} ${label}`);
+  return h('div', { class: 'comp' },
+    h('div', { class: 'ch' }, h('h3', {}, c.name), h('div', {}, h('span', { class: 'sc' }, c.score), chip(c.prev == null ? null : c.score - c.prev, 'vs last quarter'), chip(c.room == null ? null : c.score - c.room, 'vs room'))),
+    h('div', { class: 'model' }, `Aligned with ${c.model} · built from ${c.from.join(' + ')}`),
+    h('div', { class: 'shape' }, h('b', {}, 'What shapes this score: '), c.shape),
+    c.plus.map(x => h('div', { class: 'ev' }, h('b', { class: 'p' }, '+'), h('span', {}, x))),
+    c.minus.map(x => h('div', { class: 'ev' }, h('b', { class: 'n' }, '−'), h('span', {}, x))),
+    c.imbalance ? h('div', { class: 'bal' }, h('b', {}, '⚖ Inside this score: '), c.parts.map(p => h('span', { style: { marginRight: '12px' } }, `${p.name} `, h('i', { class: 'bar', style: { width: `${p.value * 0.8}px`, background: p.value >= 60 ? 'var(--teal)' : 'var(--gold)' } }), ` ${p.value}`)), h('div', {}, c.imbalance)) : null);
+}
+function watchBox(W) {
+  return h('div', { class: 'watch' }, h('div', { class: 'eyebrow', style: { color: 'var(--copper)' } }, '⚠ Watch-out for your strongest area'),
+    h('h3', {}, `${W.name} · ${W.score}`),
+    h('p', { class: 'small' }, W.vsRoom != null && W.vsRoom > 0 ? `Your top strength, ${W.vsRoom} points above the room.` : 'Your top strength.', W.evidence ? ` ${W.evidence}` : ''),
+    h('p', { class: 'small' }, h('b', {}, 'When overused: '), W.overused),
+    h('p', { class: 'small' }, h('b', {}, 'Ask yourself: '), W.ask));
 }
 // Ambition ladder: what was promised (on the start) and what was delivered, quarter by quarter, with the 2X line.
 function ambitionChart(T, W = 720) {
@@ -208,12 +235,15 @@ function quarterScenes(rep) {
     } },
     ...(v.persona ? [{ text: `${v.persona.say} ${v.thinkBig ? `${v.thinkBig.verdict.title.replace(/^\S+\s/, '')}. ${v.thinkBig.next}` : ''}`, clip: null, build(el) {
       const P = v.persona, T = v.thinkBig;
-      el.append(h('div', { class: 'eyebrow rise' }, 'Your leadership persona'), h('h2', { class: 'rise' }, P.style.name),
+      const top = P.items.slice().sort((a, b) => b.score - a.score)[0], imb = P.items.find(c => c.imbalance);
+      el.append(h('div', { class: 'eyebrow rise' }, 'Your leadership profile'), h('h2', { class: 'rise' }, P.style.name),
         h('div', { class: 'row', style: { gap: '1.6vw', alignItems: 'stretch', flex: 1, minHeight: 0, marginTop: '.6vw' } },
           h('div', { class: 'panel pop', style: { width: '42%', display: 'flex', alignItems: 'center' } }, personaRadar(P, 380)),
-          h('div', { class: 'grow', style: { display: 'flex', flexDirection: 'column', gap: '1vw' } },
-            h('div', { class: 'panel rise d2' }, h('div', { class: 'small' }, P.style.line), h('div', { class: 'small', style: { marginTop: '6px' } }, h('b', {}, 'Strongest: '), P.strengths.join(' and ')), h('div', { class: 'small', style: { marginTop: '6px' } }, h('b', {}, `To grow: ${P.grow.dim}. `), P.grow.tip)),
-            T ? h('div', { class: 'panel rise d3' }, h('b', {}, T.verdict.title), h('div', { class: 'small', style: { marginTop: '4px' } }, T.next)) : null)));
+          h('div', { class: 'grow', style: { display: 'flex', flexDirection: 'column', gap: '.8vw' } },
+            h('div', { class: 'panel rise d2' }, h('div', { class: 'eyebrow' }, 'Strongest'), h('div', { class: 'serif', style: { fontSize: 'clamp(18px,2.2vw,32px)' } }, `${top.name} ${top.score}`), top.plus[0] ? h('div', { class: 'small' }, top.plus[0]) : null),
+            P.watch ? h('div', { class: 'panel rise d3', style: { borderLeft: '5px solid var(--gold)' } }, h('div', { class: 'eyebrow', style: { color: 'var(--copper)' } }, '⚠ Watch-out'), h('div', { class: 'small' }, P.watch.overused)) : null,
+            imb ? h('div', { class: 'panel rise d4' }, h('div', { class: 'eyebrow' }, 'Imbalance'), h('div', { class: 'small' }, `${imb.name} ${imb.score}: ${imb.parts.map(p => `${p.name} ${p.value}`).join(', ')}. ${imb.imbalance.split('. ')[0]}.`)) : null,
+            h('div', { class: 'panel rise d5' }, h('div', { class: 'small' }, h('b', {}, `To grow: ${P.grow.dim}. `), P.grow.tip)))));
     } }] : []),
   ];
 }
@@ -244,7 +274,7 @@ function filmScenes(f) {
     } },
     { text: s[4], clip: clip(4), build(el) {
       el.append(h('div', { class: 'row', style: { flex: 1, gap: '3vw', alignItems: 'center' } },
-        h('div', { class: 'panel pop', style: { width: '44%' } }, radar(META.dimensions, [{ name: 'Q1', color: 'var(--ink-2)', dash: '4 4', values: y.dims.first }, { name: 'Year', color: 'var(--s1)', fill: 'var(--s1)', values: y.dims.year }], { size: 380 })),
+        h('div', { class: 'panel pop', style: { width: '44%' } }, radar(COMPS(), [{ name: 'Q1', color: 'var(--ink-2)', dash: '4 4', values: y.comps.first }, { name: 'Year', color: 'var(--teal)', fill: 'var(--teal)', values: y.comps.year }], { size: 380, scores: y.comps.year })),
         h('div', { class: 'grow' }, h('div', { class: 'eyebrow rise' }, 'Your leader style'), h('div', { class: 'huge rise d1', style: { fontSize: 'clamp(36px,5.5vw,90px)' } }, y.style.name), h('h2', { class: 'rise d2', style: { color: 'var(--cream)' } }, y.style.line))));
     } },
   ];
@@ -430,13 +460,14 @@ function belowQuarter(rep) {
       h('div', { style: { overflowX: 'auto', marginTop: '10px' } }, h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Customer'), ...v.skus.rows.map(r => h('th', {}, r.name)), h('th', {}, 'Total')),
         v.skus.customers.map(c => h('tr', {}, h('td', {}, h('b', {}, c.name), c.lead ? h('div', { class: 'tiny muted' }, `led with ${c.lead === 'range' ? 'full range' : skuName(c.lead)}`) : null), ...v.skus.rows.map(r => h('td', { class: 'small' }, c.sku[r.id] > 0.01 ? lakh(c.sku[r.id]) : '—')), h('td', {}, h('b', {}, lakh(c.total))))))),
       h('div', { class: 'row small', style: { marginTop: '10px', gap: '14px' } }, v.skus.rivals.map(r => h('span', { class: 'pill' }, `${r.name}: ${pct(r.share)} share, strong in ${r.stores} stores`))))),
-    v.persona ? sec('Your leadership persona this quarter', 'The spider graph shows how you led this quarter (filled) against last quarter (dashed). It builds into your Leader Profile at the end of the year.', el => {
+    v.persona ? sec('Your leadership profile this quarter', 'Six leadership competencies, read from what you decided and what happened in your town. Each is aligned with a recognised leadership model. This is a reading of how you played, not a personality test.', el => {
       const P = v.persona;
-      el.append(h('div', { class: 'grid two-col' }, h('div', {}, personaRadar(P, 400), P.prev ? h('div', { class: 'row small', style: { gap: '14px' } }, h('span', {}, h('i', { class: 'sw', style: { background: 'var(--s1)' } }), 'This quarter'), h('span', {}, h('i', { class: 'sw', style: { background: 'var(--ink-2)' } }), 'Last quarter')) : null),
-        h('div', {}, h('div', { class: 'eyebrow' }, 'You led as'), h('h2', { style: { margin: '2px 0' } }, P.style.name), h('p', {}, P.style.line),
-          h('p', {}, h('b', {}, 'Strongest: '), P.strengths.join(' and '), '.'),
-          P.moves.length ? h('p', {}, h('b', {}, 'Moved since last quarter: '), P.moves.map(m => `${m.dim} ${m.from} → ${m.to}`).join(', '), '.') : null,
-          h('div', { class: 'coachbox' }, h('b', {}, `To grow next: ${P.grow.dim}. `), P.grow.tip))));
+      el.append(h('div', { class: 'lp' },
+        h('div', {}, h('div', { class: 'eyebrow' }, 'You led as'), h('h2', { style: { margin: '2px 0' } }, P.style.name), h('p', { class: 'small' }, P.style.line),
+          personaRadar(P, 400), personaLegend(P),
+          P.watch ? watchBox(P.watch) : null,
+          h('div', { class: 'coachbox', style: { marginTop: '12px' } }, h('b', {}, `To grow next: ${P.grow.dim}. `), P.grow.evidence ? `${P.grow.evidence} ` : '', P.grow.tip)),
+        h('div', {}, P.items.map(compBlock))));
     }) : null,
     v.thinkBig ? sec('🚀 Think bigger', 'Unless you think big, you cannot achieve big. Here is your ambition, quarter by quarter, against the 2X line.', el => {
       const T = v.thinkBig, O = T.opps;

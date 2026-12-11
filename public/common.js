@@ -84,13 +84,19 @@ function strategyMap(pts, { size = 420, showPath = true } = {}) {
   });
   return svg;
 }
-// Radar for the 8 profile dimensions. sets: [{name, color, values:{dim:0-100}, dash}]
-function radar(dims, sets, { size = 380 } = {}) {
+// Radar for the profile (six competencies, or any list). sets: [{name, color, values:{dim:0-100}, dash}]. scores: show a value under each label.
+function radar(dims, sets, { size = 380, scores = null } = {}) {
   const c = size / 2, R = size / 2 - 80;
   const svg = s('svg', { viewBox: `-50 0 ${size + 100} ${size}`, width: '100%', role: 'img' }); // side room so long labels never clip
   const pt = (i, v) => { const a = -Math.PI / 2 + i * 2 * Math.PI / dims.length; return [c + Math.cos(a) * R * v / 100, c + Math.sin(a) * R * v / 100]; };
   [25, 50, 75, 100].forEach(v => svg.append(s('polygon', { points: dims.map((_, i) => pt(i, v).join(',')).join(' '), fill: 'none', stroke: 'var(--line)' })));
-  dims.forEach((d, i) => { const [x, y] = pt(i, 112); svg.append(s('text', { x, y: y + 4, 'text-anchor': Math.abs(x - c) < 10 ? 'middle' : x > c ? 'start' : 'end', 'font-size': 12, 'font-weight': 700, fill: 'var(--ink)' }, d)); });
+  dims.forEach((d, i) => {
+    const [x, y] = pt(i, 114), anchor = Math.abs(x - c) < 10 ? 'middle' : x > c ? 'start' : 'end';
+    const words = String(d).split(' '), lines = words.length > 1 && d.length > 12 ? [words.slice(0, Math.ceil(words.length / 2)).join(' '), words.slice(Math.ceil(words.length / 2)).join(' ')] : [d];
+    if (scores && scores[d] != null) lines.push(String(scores[d]));
+    const top = Math.abs(x - c) < 10 && y < c ? y - (lines.length - 1) * 14 : Math.abs(x - c) < 10 ? y + 8 : y - (lines.length - 1) * 7;
+    lines.forEach((ln, k) => svg.append(s('text', { x, y: top + 4 + k * 14, 'text-anchor': anchor, 'font-size': 12, 'font-weight': k === 0 || (k === 1 && lines.length === 3) ? 700 : 400, fill: 'var(--ink)' }, ln)));
+  });
   sets.forEach(st => {
     svg.append(s('polygon', { points: dims.map((d, i) => pt(i, st.values[d] || 0).join(',')).join(' '), fill: st.fill || 'none', 'fill-opacity': .18, stroke: st.color, 'stroke-width': 2, 'stroke-dasharray': st.dash || null }));
     if (!st.dash) dims.forEach((d, i) => { const [x, y] = pt(i, st.values[d] || 0); svg.append(tip(s('circle', { cx: x, cy: y, r: 4, fill: st.color }), `${d}: ${st.values[d]}`)); });

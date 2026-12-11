@@ -24,7 +24,7 @@
   <button class="gold small" onclick="window.print()">🖨 Print / PDF</button>
 </div></div>
 <div class="wrap" id="main"><p class="card">Loading…</p></div>
-<script src="/common.js?v=6"></script>
+<script src="/common.js?v=7"></script>
 <script>
 // Composite report for the facilitator: the whole room for one quarter, then a card per player with a link to their full report.
 const qs = new URLSearchParams(location.search);
@@ -84,12 +84,25 @@ function render() {
   const bandCount = BANDS.map(b => ({ b, n: P.filter(p => p.visual.score.band === b).length, kept: P.filter(p => p.visual.score.band === b && p.visual.score.met).length })).filter(x => x.n);
   const actAgg = {}; P.forEach(p => p.visual.insights.activities.forEach(a => { const x = actAgg[a.name] = actAgg[a.name] || { name: a.name, icon: a.icon, good: 0, ok: 0, bad: 0 }; x[a.verdict || 'ok']++; }));
   const newsAgg = {}; P.forEach(p => p.visual.news.forEach(n => { const x = newsAgg[n.title] = newsAgg[n.title] || { title: n.title, ok: 0, n: 0 }; x.n++; if (n.ok) x.ok++; }));
+  // Six competencies across the room: average, highest and lowest player, and how many hit the watch-out level.
+  function compTable(P) {
+    const W = P.filter(p => p.visual.persona && p.visual.persona.now); if (!W.length) return null;
+    return h('div', {}, h('h3', { style: { marginTop: '14px' } }, '🧠 Leadership competencies'), h('table', { class: 't' },
+      h('tr', {}, h('th', {}, 'Competency'), h('th', {}, 'Room average'), h('th', {}, 'Highest'), h('th', {}, 'Lowest'), h('th', {}, 'Watch-out (75+)')),
+      (META.competencies || []).map(c => {
+        const xs = W.map(p => ({ n: p.name, v: p.visual.persona.now[c.name] })).sort((a, b) => b.v - a.v);
+        const avg = Math.round(xs.reduce((s, x) => s + x.v, 0) / xs.length);
+        return h('tr', {}, h('td', {}, h('b', {}, c.name), h('div', { class: 'tiny muted' }, c.model)), h('td', {}, avg), h('td', { class: 'small' }, `${xs[0].n} ${xs[0].v}`), h('td', { class: 'small' }, `${xs[xs.length - 1].n} ${xs[xs.length - 1].v}`),
+          h('td', {}, W.filter(p => p.visual.persona.watch && p.visual.persona.watch.name === c.name).length || '—'));
+      })));
+  }
   const personas = {}; P.forEach(p => { if (p.visual.persona) personas[p.visual.persona.style.name] = (personas[p.visual.persona.style.name] || 0) + 1; });
   const grows = {}; P.forEach(p => { if (p.visual.persona) grows[p.visual.persona.grow.dim] = (grows[p.visual.persona.grow.dim] || 0) + 1; });
   m.append(h('div', { class: 'grid two-col sec' },
     h('div', { class: 'card' }, h('h3', {}, '🎯 Ambition across the room'), h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Band'), h('th', {}, 'Players'), h('th', {}, 'Kept their promise')), bandCount.map(x => h('tr', {}, h('td', {}, x.b), h('td', {}, x.n), h('td', {}, `${x.kept} of ${x.n}`)))),
       h('h3', { style: { marginTop: '14px' } }, '🧭 Personas'), h('div', { class: 'row', style: { gap: '6px' } }, Object.entries(personas).sort((a, b) => b[1] - a[1]).map(([k, n]) => h('span', { class: 'pill teal' }, `${k} × ${n}`))),
-      h('div', { class: 'small', style: { marginTop: '8px' } }, h('b', {}, 'Most common area to grow: '), Object.entries(grows).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} (${n})`).join(', '))),
+      h('div', { class: 'small', style: { marginTop: '8px' } }, h('b', {}, 'Most common area to grow: '), Object.entries(grows).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} (${n})`).join(', ')),
+      compTable(P)),
     h('div', { class: 'card' }, h('h3', {}, '⚙️ Activities: did they work?'), h('table', { class: 't' }, h('tr', {}, h('th', {}, 'Activity'), h('th', {}, '✓ Worked'), h('th', {}, '• Mixed'), h('th', {}, '✗ Poor')), Object.values(actAgg).map(a => h('tr', {}, h('td', {}, `${a.icon} ${a.name}`), h('td', {}, a.good), h('td', {}, a.ok), h('td', {}, a.bad)))),
       h('h3', { style: { marginTop: '14px' } }, '📰 The news'), h('table', { class: 't' }, h('tr', {}, h('th', {}, 'News'), h('th', {}, 'Handled well')), Object.values(newsAgg).sort((a, b) => a.ok / a.n - b.ok / b.n).map(x => h('tr', {}, h('td', { class: 'small' }, x.title), h('td', {}, h('span', { class: `pill ${x.ok / x.n >= 0.5 ? 'good' : 'bad'}` }, `${x.ok} of ${x.n}`))))))));
   if (D.room) m.append(h('div', { class: 'card sec', style: { background: 'var(--teal-2)' } }, h('h3', {}, 'Patterns and debrief questions'),
@@ -107,8 +120,8 @@ function render() {
         h('div', {}, h('div', { class: 'tiny muted' }, '✓ Went right'), I.right.slice(0, 2).map(x => h('div', { class: 'bl' }, h('span', {}, x.icon), h('span', {}, x.text)))),
         h('div', {}, h('div', { class: 'tiny muted' }, '✗ To fix'), (I.fix.length ? I.fix.slice(0, 2) : [{ icon: '·', text: 'Nothing big to fix this quarter.' }]).map(x => h('div', { class: 'bl' }, h('span', {}, x.icon), h('span', {}, x.text))))),
       v.persona ? h('div', { class: 'mini', style: { marginTop: '8px', alignItems: 'center' } },
-        h('div', {}, radar(META.dimensions, [...(v.persona.prev ? [{ name: 'Last', color: 'var(--ink-2)', dash: '4 4', values: v.persona.prev }] : []), { name: 'Now', color: color(p), fill: color(p), values: v.persona.now }], { size: 300 })),
-        h('div', { class: 'small' }, h('b', {}, v.persona.style.name), h('div', {}, v.persona.style.line), h('div', { style: { marginTop: '6px' } }, h('b', {}, 'Grow: '), v.persona.grow.dim),
+        h('div', {}, radar((META.competencies || []).map(c => c.name), [...(v.persona.room ? [{ name: 'Room', color: 'var(--copper)', dash: '1 5', values: v.persona.room }] : []), ...(v.persona.prev ? [{ name: 'Last', color: 'var(--ink-2)', dash: '4 4', values: v.persona.prev }] : []), { name: 'Now', color: color(p), fill: color(p), values: v.persona.now }], { size: 300, scores: v.persona.now })),
+        h('div', { class: 'small' }, h('b', {}, v.persona.style.name), h('div', {}, v.persona.style.line), h('div', { style: { marginTop: '6px' } }, h('b', {}, 'Grow: '), v.persona.grow.dim), v.persona.watch ? h('div', { style: { marginTop: '6px' } }, h('b', {}, '⚠ Watch-out: '), `${v.persona.watch.name} ${v.persona.watch.score}`) : null,
           v.thinkBig ? h('div', { style: { marginTop: '6px' } }, v.thinkBig.verdict.title) : null)) : null);
   })));
 }

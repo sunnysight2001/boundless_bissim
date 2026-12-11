@@ -7,6 +7,7 @@ const fs = require('fs');
 const C = require('./src/config');
 const E = require('./src/engine');
 const R = require('./src/reports');
+const K = require('./src/competencies');
 const AI = require('./src/ai');
 const Voice = require('./src/voice');
 const store = require('./src/store');
@@ -183,6 +184,7 @@ app.get('/api/meta', (req, res) => res.json({
   skus: C.SKUS, customerActs: C.CUSTOMER_ACTS, digitalLevels: C.DIGITAL_LEVELS, hoSupport: C.HO_SUPPORT, hoMinJump: C.HO_MIN_JUMP, targetBands: C.TARGET_BANDS.map(b => ({ ...b, max: b.max === Infinity ? null : b.max })), targetMax: C.TARGET_MAX,
   pulseMax: C.PULSE_MAX_MOVES, twoX: C.TWO_X, coinRupees: Math.round(C.COIN_VALUE * 100000), rmPerks: C.RM_PERKS, towns: C.TOWNS.map(t => ({ id: t.id, name: t.name, character: t.character, invites: t.invites, color: t.color })),
   rivals: C.RIVALS, ideaTypes: C.IDEA_TYPES, dimensions: E.DIMENSIONS,
+  competencies: K.COMPETENCIES.map(c => ({ name: c.name, model: c.model, from: c.from, shape: c.shape })),
 }));
 
 // ----------------------------------------------------------------------------- player
@@ -301,8 +303,9 @@ app.get(['/api/profile', '/api/profile/:teamId'], requireTeamOrAdmin, wrap(async
 
 function yearVisual(team) {
   const f = R.yearFacts(team); const dims = E.profileDims(team.history);
+  const comps = { year: K.fromDims(dims.year), first: K.fromDims(dims.first), last: K.fromDims(dims.last) };
   return {
-    facts: f, dims, style: E.leaderStyle(dims.year), point: E.strategyPoint(townOf(team), team.history),
+    facts: f, dims, comps, style: E.leaderStyle(dims.year), point: E.strategyPoint(townOf(team), team.history),
     quarters: team.history.map(h => ({ q: h.q, sales: h.result.sales, par: h.score.parSales, score: h.score.total, pctPar: h.score.pctPar, target: h.score.targetGrowth, achieved: h.score.actualGrowth, wins: h.result.wins.length, news: h.result.news })),
     town: { name: townOf(team).name, color: townOf(team).color }, team: team.name,
   };
