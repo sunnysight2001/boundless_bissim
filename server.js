@@ -494,11 +494,12 @@ app.get('/api/admin/export', requireAdmin, (req, res) => {
 });
 app.get('/api/admin/export.csv', requireAdmin, (req, res) => {
   const g = game();
-  const rows = [['Room', 'Team', 'Territory', 'Round', 'Decision source', 'Net revenue', 'Operating result', 'Closing cash', 'Share', 'Fill rate', 'Business score', ...C.BUSINESS_WEIGHTS.map(w => w.label), 'Leadership (round)']];
+  // Same columns, in the same order, as the single-room version; Room is added at the end.
+  const rows = [['Team', 'Territory', 'Round', 'Decision source', 'Net revenue', 'Operating result', 'Closing cash', 'Share', 'Fill rate', 'Business score', ...C.BUSINESS_WEIGHTS.map(w => w.label), 'Leadership (round)', 'Room']];
   for (const t of g.teams) for (const [r, tr] of Object.entries(t.rounds)) {
     if (!tr.result) continue; const x = tr.result;
     const lr = (t.ratings || {})[r]; const lscore = lr ? Eng.leadershipScore({ [r]: lr }) : '';
-    rows.push([g.room.name, t.name, t.territoryId, r, x.decisionSource || '', x.finance.netRevenue, x.finance.operatingResult, x.finance.closingCash, x.market.share, x.supply.fillRate, x.scores.total, ...C.BUSINESS_WEIGHTS.map(w => x.scores.parts[w.id]), lscore]);
+    rows.push([t.name, t.territoryId, r, x.decisionSource || '', x.finance.netRevenue, x.finance.operatingResult, x.finance.closingCash, x.market.share, x.supply.fillRate, x.scores.total, ...C.BUSINESS_WEIGHTS.map(w => x.scores.parts[w.id]), lscore, g.room.name]);
   }
   const csv = rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
   res.setHeader('Content-Type', 'text/csv'); res.setHeader('Content-Disposition', `attachment; filename="boundless-results-${fileSafe(g.room.name)}-${Date.now()}.csv"`);
@@ -506,7 +507,7 @@ app.get('/api/admin/export.csv', requireAdmin, (req, res) => {
 });
 app.get('/api/admin/passkeys.csv', requireAdmin, (req, res) => {
   const g = game();
-  const rows = [['Room', 'Team', 'Territory', 'Passkey', 'Status'], ...g.teams.map(t => [g.room.name, t.name, t.territoryId, t.passkey, t.revoked ? 'revoked' : 'active'])];
+  const rows = [['Team', 'Territory', 'Passkey', 'Status', 'Room'], ...g.teams.map(t => [t.name, t.territoryId, t.passkey, t.revoked ? 'revoked' : 'active', g.room.name])];
   res.setHeader('Content-Type', 'text/csv'); res.setHeader('Content-Disposition', `attachment; filename="boundless-passkeys-${fileSafe(g.room.name)}.csv"`);
   res.send(rows.map(r => r.map(v => `"${v}"`).join(',')).join('\n'));
 });
