@@ -4,7 +4,8 @@ const Anthropic = require('@anthropic-ai/sdk');
 const C = require('./config');
 const R = require('./reports');
 
-function claudeKey(settings) { return process.env.ANTHROPIC_API_KEY || settings.claudeKey || ''; }
+// The key lives only in the server's environment (Render → Environment), never in the game data.
+function claudeKey() { return process.env.ANTHROPIC_API_KEY || ''; }
 
 async function ask(settings, system, user, { model, maxTokens = 2000 } = {}) {
   const client = new Anthropic({ apiKey: claudeKey(settings), timeout: 90000 });

@@ -23,12 +23,13 @@ async function load(first) {
   else updateLight();
 }
 function blankDraft() {
-  return { target: Math.max(0, Math.round(ME.cumulative * 100) + 10), grow: [], build: [], lead: {}, acts: Object.fromEntries(META.customerActs.map(a => [a, []])), digital: 1, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '', ideaCsf: '', ideaOdds: null };
+  return { target: Math.max(0, Math.round(ME.cumulative * 100) + 10), grow: [], build: [], lead: {}, acts: Object.fromEntries(META.customerActs.map(a => [a, []])), digital: 1, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '', ideaCsf: '', ideaOdds: null, people: { moves: [], reward: null } };
 }
 function loadDraft() {
   const saved = ME.quarter ? localStorage.getItem(key()) : null;
   D = saved ? JSON.parse(saved) : ME.draft ? { ...blankDraft(), ...ME.draft } : blankDraft();
   D._q = ME.quarter;
+  D.people = D.people && Array.isArray(D.people.moves) ? D.people : { moves: [], reward: null };
 }
 let saveTimer = null;
 const saveDraft = () => {
@@ -355,6 +356,7 @@ function stepCustomers(b) {
   };
   b.append(h('div', { class: 'card' }, h('h2', {}, '2. Prioritise your customers'), h('p', { class: 'muted' }, 'Choose up to 3 customers to GROW (they already buy from us) and up to 3 prospects to BUILD (new business). Customers you leave out get no attention this quarter, and they notice.'),
     h('div', { class: 'row' }, h('span', { class: 'pill teal' }, `Grow: ${D.grow.length}/3`), h('span', { class: 'pill gold' }, `Build: ${D.build.length}/3`))));
+  if (ME.field) b.append(beatStrip());
   b.append(h('h3', { style: { marginTop: '14px' } }, '📈 Grow existing business'), h('div', { class: 'grid g3' }, ME.town.customers.filter(isActive).map(c => custCard(c, { sel: D.grow.includes(c.id) ? '✓ Grow' : null, onclick: () => toggle(c, 'grow') }))));
   b.append(h('h3', { style: { marginTop: '14px' } }, '🌱 Build new business'), h('div', { class: 'grid g3' }, ME.town.customers.filter(c => !isActive(c)).map(c => custCard(c, { sel: D.build.includes(c.id) ? '✓ Build' : null, onclick: () => toggle(c, 'build') }))));
 }
@@ -399,6 +401,45 @@ function stepActivities(b) {
       h('div', { class: 'mixbtns' }, META.digitalLevels.map(l => h('button', { class: D.digital === l.level ? 'on' : '', onclick: () => { D.digital = l.level; saveDraft(); render(); } }, `${l.name}${l.coins ? ` · ${l.coins} coins` : ''}`)))),
     hoCard()));
   if (RM() && RM().perk === 'free') b.append(freeActCard(F));
+  if (ME.field) b.append(fieldTeamCard());
+}
+
+// ----------------------------------------------------------------------------- field team
+const LVL = { high: 'High', good: 'Good', developing: 'Developing', low: 'Low' };
+const loadOf = m => m.beat.filter(x => focus().includes(x.id)).length;
+function beatStrip() {
+  return h('div', { class: 'card', style: { marginTop: '10px' } }, h('div', { class: 'small muted' }, `Your MRs’ beats. More than ${META.field.beatLoad} chosen customers on one beat overloads that MR; none leaves them idle.`),
+    h('div', { class: 'row', style: { flexWrap: 'wrap', marginTop: '6px' } }, ME.field.mrs.map(m => { const n = loadOf(m);
+      return h('span', { class: `pill ${n > META.field.beatLoad ? 'bad' : n === 0 ? '' : 'teal'}`, title: m.beat.map(x => x.name).join(', ') }, `${m.name.split(' ')[0]}: ${n} chosen${n > META.field.beatLoad ? ' · overloaded' : n === 0 ? ' · idle' : ''}`); })));
+}
+function fieldTeamCard() {
+  const P = D.people, F = META.field, has = (mr, act) => P.moves.some(x => x.mr === mr && x.act === act);
+  const toggle = (mr, act) => {
+    if (has(mr, act)) P.moves = P.moves.filter(x => !(x.mr === mr && x.act === act));
+    else { if (P.moves.length >= F.maxMoves) return toast(`You have time for ${F.maxMoves} leadership moves a quarter. Remove one first.`, true);
+      if (act === 'joint' && P.moves.filter(x => x.act === 'joint').length >= F.maxJoint) return toast(`At most ${F.maxJoint} extra joint field-work days a quarter.`, true);
+      P.moves.push({ mr, act }); }
+    saveDraft(); render();
+  };
+  const setReward = mr => { if (!ME.field.rewardOpen) return toast(`You have already rewarded an MR in ${ME.field.rewardHalf}.`, true); P.reward = P.reward === mr ? null : mr; saveDraft(); render(); };
+  return h('div', { class: 'card', style: { marginTop: '14px' } },
+    h('h3', {}, '👥 Your field team'),
+    h('p', { class: 'small muted' }, `You already spend one joint field-work day with every MR each quarter. On top of that you have time for ${F.maxMoves} leadership moves (at most ${F.maxJoint} extra joint days), and one reward each half-year (${ME.field.rewardHalf}: ${ME.field.rewardOpen ? 'available' : 'already used'}). Give each MR the support they actually need.`),
+    ME.field.alert ? h('div', { class: 'pill bad', style: { margin: '6px 0' } }, `⚠ ${ME.field.alert.title}: ${ME.field.alert.text}`) : null,
+    h('div', { class: 'row small', style: { flexWrap: 'wrap', margin: '6px 0' } }, h('span', { class: 'pill gold' }, `Moves: ${P.moves.length}/${F.maxMoves}`), [...F.moves, F.reward].map(x => h('span', { class: 'tiny muted', title: x.what, style: { marginRight: '10px' } }, `${x.icon} ${x.name}: ${x.best}`))),
+    h('div', { class: 'grid g3' }, ME.field.mrs.map(m => { const n = loadOf(m);
+      return h('div', { class: 'card', style: { background: 'var(--panel2, transparent)' } },
+        h('b', {}, m.name), h('div', { class: 'tiny muted' }, `${m.label}${m.joinedQ ? ` · joined in Q${m.joinedQ}` : ''}`),
+        h('div', { class: 'small', style: { marginTop: '4px' } }, m.line),
+        h('div', { class: 'small', style: { marginTop: '4px' } }, `Skill: ${LVL[m.skill]} · Motivation: ${LVL[m.will]}`),
+        m.lastGrowth != null ? h('div', { class: 'tiny muted' }, `Beat growth last quarter: ${spct(m.lastGrowth)}`) : null,
+        h('div', { class: 'tiny muted', style: { marginTop: '4px' } }, `Beat: ${m.beat.map(x => `${focus().includes(x.id) ? '✓ ' : ''}${x.name}`).join(', ')}`),
+        h('div', { class: `pill ${n > F.beatLoad ? 'bad' : n ? 'teal' : ''}`, style: { marginTop: '4px' } }, `${n} of your chosen customers${n > F.beatLoad ? ': overloaded' : n === 0 ? ': idle' : ''}`),
+        m.atRisk ? h('div', { class: 'pill bad', style: { marginTop: '4px' } }, 'At risk of leaving') : null,
+        h('div', { class: 'mixbtns', style: { marginTop: '8px' } }, F.moves.map(x => h('button', { class: has(m.id, x.id) ? 'on' : '', title: `${x.what} ${x.best}`, onclick: () => toggle(m.id, x.id) }, `${has(m.id, x.id) ? '✓ ' : ''}${x.icon} ${x.name}`)),
+          h('button', { class: P.reward === m.id ? 'on' : '', disabled: !ME.field.rewardOpen, title: `${F.reward.what} ${F.reward.best}`, onclick: () => setReward(m.id) }, `${P.reward === m.id ? '✓ ' : ''}${F.reward.icon} Reward`)));
+    })),
+    ME.field.left.length ? h('p', { class: 'tiny muted' }, `Left the team: ${ME.field.left.map(x => `${x.name} (Q${x.leftQ})`).join(', ')}.`) : null);
 }
 function hoCard() {
   const ok = hoOk(), fast = RM() && RM().perk === 'hofast';
@@ -428,6 +469,7 @@ function summary(d) {
     h('div', {}, h('div', { class: 'small muted' }, 'Target'), h('div', { class: 'serif', style: { fontSize: '28px' } }, `${spct(d.target / 100)} · ${bandOf(d.target).label}`)),
     h('div', {}, h('div', { class: 'small muted' }, 'Customers and lead product'), F.map(id => h('div', { class: 'small' }, `${(d.grow || []).includes(id) ? '📈' : '🌱'} ${cust(id)?.name} – ${SKU((d.lead || {})[id] || 'range').name}`))),
     h('div', {}, h('div', { class: 'small muted' }, 'Activities'), META.customerActs.filter(a => (d.acts[a] || []).length).map(a => h('div', { class: 'small' }, `${ACT(a).name}: ${d.acts[a].map(id => cust(id)?.name).join(', ')}`)), d.rmBonus ? h('div', { class: 'small' }, `🎁 Free from your RM: ${ACT(d.rmBonus.act).name} at ${cust(d.rmBonus.id)?.name}`) : null, h('div', { class: 'small' }, `Digital: ${META.digitalLevels[d.digital || 0].name}`), d.ho ? h('div', { class: 'small' }, `Head Office: ${META.hoSupport.find(x => x.id === d.ho).name}`) : null),
+    ME.field ? h('div', {}, h('div', { class: 'small muted' }, 'Field team'), ((d.people || {}).moves || []).map(x => h('div', { class: 'small' }, `${(META.field.moves.find(y => y.id === x.act) || {}).icon || ''} ${(META.field.moves.find(y => y.id === x.act) || {}).name}: ${(ME.field.mrs.find(y => y.id === x.mr) || {}).name}`)), (d.people || {}).reward ? h('div', { class: 'small' }, `🏅 Reward: ${(ME.field.mrs.find(y => y.id === d.people.reward) || {}).name}`) : null, !((d.people || {}).moves || []).length && !(d.people || {}).reward ? h('div', { class: 'small' }, 'Only the routine joint day') : null) : null,
     h('div', {}, h('div', { class: 'small muted' }, 'Big idea'), h('div', { class: 'small' }, d.idea || '—'), d.ideaHow ? h('div', { class: 'tiny muted' }, `To do: ${d.ideaHow}`) : null, d.ideaCsf ? h('div', { class: 'tiny muted' }, `Must go right: ${d.ideaCsf}`) : null, d.ideaOdds != null ? h('div', { class: 'tiny muted' }, `Your odds: ${d.ideaOdds}%`) : null));
 }
 
@@ -438,6 +480,8 @@ function stepReview(b) {
   if (RM() && RM().perk === 'free' && !D.rmBonus) problems.push('You have not chosen your RM’s free activity (step 4). You can still lock.');
   if (D.ho && !hoOk()) problems.push('Head Office support is not available for this target. Remove it on step 4.');
   if (focus().some(id => !META.customerActs.some(a => D.acts[a].includes(id)))) problems.push('A chosen customer gets no activity at all. It will notice. You can still lock.');
+  if (ME.field && ME.field.mrs.some(m => loadOf(m) > META.field.beatLoad)) problems.push(`One MR has more than ${META.field.beatLoad} of your chosen customers: overloaded. You can still lock.`);
+  if (ME.field && !D.people.moves.length && !D.people.reward) problems.push('You have made no leadership moves for your field team (step 4). You can still lock.');
   if ((D.idea || '').trim().length < 12) problems.push('Your big idea is empty or very short. You can still lock, but it will add nothing.');
   else if (!(D.ideaHow || '').trim() || !(D.ideaCsf || '').trim() || D.ideaOdds == null) problems.push('Your big idea is missing what needs to be done, what must go right, or your odds. You can still lock.');
   b.append(h('div', { class: 'card' }, h('h2', {}, '6. Review and lock'), summary(decision()),

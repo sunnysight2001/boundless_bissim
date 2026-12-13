@@ -2,6 +2,7 @@
 // Decisions are made customer by customer: which customers to grow and build, which product to lead with at each,
 // which activities each one gets, how much digital, and whether to ask Head Office for support.
 const C = require('./config');
+const F = require('./field');
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const r1 = x => Math.round(x * 10) / 10;
@@ -40,12 +41,12 @@ function initialState(town) {
     };
   }
   const start = sum(town.customers.map(c => c.base));
-  return { customers, startSales: start, lastSales: start, lastProfit: null, credible: true, copied: [], ideaTypes: [], history: [] };
+  return { customers, startSales: start, lastSales: start, lastProfit: null, credible: true, copied: [], ideaTypes: [], history: [], mrs: F.initialTeam(town), rewards: [] };
 }
 
 // ----------------------------------------------------------------------------- decisions
 function emptyDecision() {
-  return { target: 15, grow: [], build: [], lead: {}, acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, []])), digital: 0, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '', ideaCsf: '', ideaOdds: null };
+  return { target: 15, grow: [], build: [], lead: {}, people: { moves: [], reward: null }, acts: Object.fromEntries(C.CUSTOMER_ACTS.map(a => [a, []])), digital: 0, ho: '', idea: '', ideaWhy: '', ideaHow: '', ideaGoal: '', ideaCsf: '', ideaOdds: null };
 }
 // A lead can be one product, several ('dark70+celebration', up to 3) or the full range ('range').
 const leadsOf = key => String(key || 'range').split('+').filter(Boolean);
@@ -62,7 +63,7 @@ function normalize(d) {
   const paid = a => acts[a].filter(id => !(bonus && bonus.act === a && bonus.id === id)).length;
   const coins = Object.fromEntries(C.ACT_IDS.map(a => [a, a === 'digital' ? (C.DIGITAL_LEVELS[d.digital || 0] || C.DIGITAL_LEVELS[0]).coins : paid(a) * COST[a]]));
   if (bonus && focus.includes(bonus.id) && !acts[bonus.act].includes(bonus.id)) acts[bonus.act].push(bonus.id);
-  return { ...d, grow, build, focus, lead, acts, digital: Number(d.digital || 0), ho: d.ho || '', mix: Object.fromEntries(focus.map(id => [id, mixOf(lead[id])])), coins, spent: sum(Object.values(coins)) };
+  return { ...d, people: F.normalizePeople(d.people), grow, build, focus, lead, acts, digital: Number(d.digital || 0), ho: d.ho || '', mix: Object.fromEntries(focus.map(id => [id, mixOf(lead[id])])), coins, spent: sum(Object.values(coins)) };
 }
 const budgetOf = (state, target) => C.budgetFor(target, state.lastSales, state.startSales, state.credible !== false);
 const jumpOf = (state, target) => C.promisedJump(target, state.lastSales, state.startSales);
@@ -110,6 +111,7 @@ function validate(town, state, raw, q) {
     else if (state.credible === false) errs.push('Head Office backs managers who deliver. You missed last quarter’s target by more than 5%, so there is no HO support this quarter.');
     else if (jumpOf(state, d.target) < C.HO_MIN_JUMP - 1e-9) errs.push(`Head Office backs plans that promise at least +${Math.round(C.HO_MIN_JUMP * 100)}% over last quarter.`);
   }
+  errs.push(...F.validatePeople(state, town, d, q));
   return [...new Set(errs)];
 }
 
@@ -194,6 +196,8 @@ function runQuarter(town, prev, raw, q, opts = {}) {
   const kamId = ho === 'kam' ? d.focus.slice().sort((a, b) => Math.max(prev.customers[b].lastSales, town.customers.find(c => c.id === b).potential * 0.6) - Math.max(prev.customers[a].lastSales, town.customers.find(c => c.id === a).potential * 0.6))[0] : null;
 
   const ctx = { town, state: prev, d, q, idea };
+  // the field team: each MR's skill and motivation shape results on their beat
+  const people = F.runPeople(state, town, d, q);
   const newsOut = news.map(n => {
     const ok = evalTest(n.test, ctx);
     return { id: n.id, title: n.title, kind: n.kind, scope: n.scope || 'shared', img: n.img, ok, line: ok ? n.spotted : n.missed, effect: n.effect };
@@ -233,6 +237,7 @@ function runQuarter(town, prev, raw, q, opts = {}) {
         let gain = focused ? C.TUNE.win * E * relF * productF : 0;
         if (!focused) s.progress *= 0.8;
         if (rmHere) gain += 0.25; // the RM opened the door
+      gain *= 1 + 1.5 * ((people.effBy[c.id] || 1) - 1); // the MR on this beat opens the door, or does not
         if (focused && ho === 'campaign') gain += 0.08;
         if (focused && d.digital && c.tags.includes('youth')) gain += 0.04 * d.digital;
         if (focused) for (const n of newsOut) if (n.ok && n.effect.progress && matches(n.effect, c, d)) gain += n.effect.progress;
@@ -245,6 +250,7 @@ function runQuarter(town, prev, raw, q, opts = {}) {
       sales = focused ? ramp * (1 + C.TUNE.lift * E * relF * productF * headroom - (fit < 0.45 ? 0.05 : 0)) : baseline;
       if (!focused && !rmHere && c.intel.rivalPosition === 'leads here' && s.rel < 55) { sales *= 0.95; rivalGain = true; }
       if (rmHere) sales *= 1.04; // a joint visit with the RM: a little extra business this quarter
+      sales *= 1 + (focused ? 0.6 : 0.3) * ((people.effBy[c.id] || 1) - 1); // the MR who covers this store
       if (s.rel < 30) sales *= 0.93;
       if (s.status === 'existing') s.base = s.base * (1 + C.NATURAL_GROWTH);
       // hidden potential: leading with the product this store's shoppers secretly want opens a new stream of sales
@@ -347,6 +353,12 @@ function runQuarter(town, prev, raw, q, opts = {}) {
     marketShare: r2(sales / market), market: r1(market),
     fatigueUsed: r2(fatigueWeight ? fatigueUsed / fatigueWeight : 0), fatigueMeter, copiedNext: d.coins[top] > 0 ? top : null, copyActive, ruleOn,
   };
+  // the senior MR's offer from a rival (Q3): kept only if motivated enough after this quarter
+  const offer = q === 3 && people.mrs.some(m => m.atRisk);
+  const kept = offer ? F.retained(people) : null;
+  F.closePeople(state, people, rows, q, offer && !kept);
+  if (offer && !kept) { const gone = people.mrs.find(m => m.atRisk); for (const id of gone.beat) state.customers[id].rel = Math.max(0, state.customers[id].rel - 8); }
+  result.people = { ...people, offer: offer ? { mr: people.mrs.find(m => m.atRisk).name, kept } : null };
   state.lastSales = sales; state.lastProfit = profit;
   state.credible = sales >= 0.95 * prev.startSales * (1 + d.target / 100);
   return { result, state };
@@ -452,7 +464,7 @@ function strategyPoint(town, history) {
   return { path: pts.map(p => ({ x: r2(p.x), y: r2(p.y) })), x: r2(sum(pts.map(p => p.x)) / pts.length), y: r2(sum(pts.map(p => p.y)) / pts.length) };
 }
 
-const DIMENSIONS = ['Ambition', 'Realism', 'Risk appetite', 'Innovation', 'Customer balance', 'Agility', 'Discipline', 'Value focus'];
+const DIMENSIONS = ['Ambition', 'Realism', 'Risk appetite', 'Innovation', 'Customer balance', 'Agility', 'Discipline', 'Value focus', 'Coaching', 'Team balance'];
 function profileDims(history) {
   const per = history.map(h => {
     const s = h.score, r = h.result, f = focusOf(h.decision);
@@ -468,6 +480,8 @@ function profileDims(history) {
       'Agility': s.spotted / Math.max(1, s.newsCount),
       'Discipline': clamp(0.5 * (1 - r.fatigueUsed * 1.5) + 0.5 * (s.efficiency ?? 0.5), 0, 1),
       'Value focus': clamp(0.6 * (r.premiumShare - 0.15) / 0.45 + 0.4 * clamp(r.profit / Math.max(1, r.sales) / 0.2, 0, 1), 0, 1),
+      'Coaching': r.people ? r.people.coaching : 0.5,
+      'Team balance': r.people ? r.people.balance : 0.5,
     };
   });
   const avg = k => Math.round(100 * sum(per.map(p => p[k])) / Math.max(1, per.length));
@@ -487,6 +501,7 @@ const STYLES = [
   { keys: ['Innovation', 'Ambition'], name: 'The Trailblazers', line: 'Big targets, bigger ideas.' },
   { keys: ['Realism', 'Value focus'], name: 'The Smart Earners', line: 'Grounded targets and a sharp eye on profit.' },
   { keys: ['Discipline', 'Agility'], name: 'The Sharp Adapters', line: 'You change course before habits get expensive.' },
+  { keys: ['Coaching', 'Team balance'], name: 'The Team Builders', line: 'You grow the business by growing your people.' },
 ];
 function leaderStyle(dims) {
   let best = STYLES[0], bestV = -1;

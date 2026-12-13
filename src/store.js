@@ -40,8 +40,8 @@ function freshGame(roomId, name) {
     roomInfo: { id: roomId, name: name || `Room ${roomId}`, createdAt: new Date().toISOString() },
     createdAt: new Date().toISOString(), version: 2,
     settings: {
-      gameName: 'BOUNDLESS – Grow Your Town', claudeKey: '', claudeModel: 'claude-opus-5-5', ideaModel: 'claude-haiku-5-5',
-      sarvamKey: '', sarvamModel: 'bulbul:v3', sarvamSpeaker: 'priya', sarvamPace: 1.0, narrationLanguage: 'english',
+      gameName: 'BOUNDLESS – Grow Your Town', claudeModel: 'claude-opus-5-5', ideaModel: 'claude-haiku-5-5',
+      sarvamModel: 'bulbul:v3', sarvamSpeaker: 'priya', sarvamPace: 1.0, narrationLanguage: 'english',
       showLeaderboard: false,
     },
     quarter: 0, phase: 'setup', deadline: null,
@@ -53,6 +53,8 @@ function normalise(game, roomId) {
   const fresh = freshGame(roomId);
   game.roomInfo = { ...fresh.roomInfo, ...(game.roomInfo || {}), id: roomId };
   game.settings = { ...fresh.settings, ...game.settings };
+  // API keys now live only in the server's environment: drop any copy saved in the game data by an older version
+  if ('claudeKey' in game.settings || 'sarvamKey' in game.settings) { delete game.settings.claudeKey; delete game.settings.sarvamKey; dirty.add(`room:${roomId}`); }
   game.room = game.room || {};
   delete game.sessions; // sessions are global now
   return game;

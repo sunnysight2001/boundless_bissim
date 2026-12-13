@@ -61,11 +61,20 @@ function smartPlan(town, st, q, opts = {}) {
     if (build.length >= 2) return 'campaign';
     return 'kam';
   };
-  const plan = t => { const b = E.budgetOf(st, t); const { acts, digital } = build_(b); return { target: t, grow, build, lead, acts, digital, ho: opts.ho === false ? '' : ho(t), idea: 'x' }; };
+  const plan = t => { const b = E.budgetOf(st, t); const { acts, digital } = build_(b); return { target: t, grow, build, lead, acts, digital, ho: opts.ho === false ? '' : ho(t), idea: 'x', people: opts.people === false ? undefined : peoplePlan(st, q) }; };
   if (opts.target != null) return plan(opts.target);
   const est = p => E.runQuarter(town, st, p, q, { news: C.townNews(town.id, q), idea: { type: 'event', fit: 0.8 } }).result.sales;
   for (let t = C.TARGET_MAX; t >= 0; t--) { const p = plan(t); if (est(p) >= st.startSales * (1 + (t + (opts.margin ?? 1)) / 100)) return p; }
   return plan(0);
+}
+
+// A sensible people leader: the right move for each MR's need, and the reward to the MR whose beat grew most.
+function peoplePlan(st, q) {
+  const mrs = (st.mrs || []).filter(m => !m.left);
+  const moves = mrs.map(m => ({ mr: m.id, act: m.skill < 0.5 ? 'joint' : m.will < 0.5 && m.skill >= 0.6 ? 'review' : 'coach' })).slice(0, 3);
+  const half = q <= 2 ? 1 : 2, used = (st.rewards || []).some(r => (r.q <= 2 ? 1 : 2) === half);
+  const best = mrs.filter(m => m.lastGrowth != null).sort((a, b) => b.lastGrowth - a.lastGrowth)[0];
+  return { moves, reward: !used && best && (q === 2 || q === 3) ? best.id : null };
 }
 
 function randomPlan(town, st, q, rnd) {
@@ -81,4 +90,4 @@ function randomPlan(town, st, q, rnd) {
   return { target, grow, build, lead: Object.fromEntries(focus.map(id => [id, skus[Math.floor(rnd() * skus.length)]])), acts, digital, ho: '', idea: '' };
 }
 
-module.exports = { smartPlan, randomPlan, seeded };
+module.exports = { smartPlan, randomPlan, peoplePlan, seeded };

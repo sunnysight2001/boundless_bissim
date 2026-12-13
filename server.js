@@ -8,6 +8,7 @@ const C = require('./src/config');
 const E = require('./src/engine');
 const R = require('./src/reports');
 const K = require('./src/competencies');
+const F = require('./src/field');
 const AI = require('./src/ai');
 const Voice = require('./src/voice');
 const store = require('./src/store');
@@ -158,6 +159,7 @@ function teamView(team, forAdmin = false) {
     quarter: q, phase: g.phase, deadline: g.deadline,
     lastSales: r1(team.state.lastSales), lastSalesExact: team.state.lastSales, startSales: team.state.startSales, naturalGrowth: C.NATURAL_TARGET, credible: team.state.credible !== false,
     cumulative: Math.round((team.state.lastSales / team.state.startSales - 1) * 100) / 100, snapshot: R.snapshot(team), thinkBig: R.thinkBigPlan(team),
+    field: F.teamView(team.state, town, q),
     peersInTown: g.teams.filter(t => !t.revoked && t.townId === team.townId && t.id !== team.id).map(t => t.name),
     copiedActivity: (team.state.copied.find(c => c.fromQ === q - 1) || {}).activity || null,
     news: q ? newsFor(team, q).map(publicCard) : [],
@@ -202,6 +204,7 @@ function cleanDecision(d) {
     idea: txt(d.idea, 1500), ideaWhy: txt(d.ideaWhy, 400), ideaHow: txt(d.ideaHow, 400), ideaGoal: txt(d.ideaGoal, 400), ideaCsf: txt(d.ideaCsf, 400),
     rmBonus: d.rmBonus && d.rmBonus.act ? { act: String(d.rmBonus.act), id: String(d.rmBonus.id || '') } : null,
     ideaOdds: d.ideaOdds == null || d.ideaOdds === '' ? null : Math.max(0, Math.min(100, Math.round(Number(d.ideaOdds) || 0))),
+    people: F.normalizePeople(d.people),
   };
 }
 
@@ -222,6 +225,7 @@ app.get('/api/meta', (req, res) => res.json({
   pulseMax: C.PULSE_MAX_MOVES, twoX: C.TWO_X, coinRupees: Math.round(C.COIN_VALUE * 100000), rmPerks: C.RM_PERKS, towns: C.TOWNS.map(t => ({ id: t.id, name: t.name, character: t.character, invites: t.invites, color: t.color })),
   rivals: C.RIVALS, ideaTypes: C.IDEA_TYPES, dimensions: E.DIMENSIONS,
   competencies: K.COMPETENCIES.map(c => ({ name: c.name, model: c.model, from: c.from, shape: c.shape })),
+  field: { moves: F.MOVES, reward: F.REWARD, maxMoves: F.MAX_MOVES, maxJoint: F.MAX_JOINT, beatLoad: F.BEAT_LOAD },
 }));
 
 // ----------------------------------------------------------------------------- player
@@ -377,7 +381,7 @@ app.post('/api/admin/logout', (req, res) => { const t = req.cookies.bt_admin; if
 
 function settingsView(s) {
   const { claudeKey, sarvamKey, ...rest } = s;
-  return { ...rest, hasClaudeKey: !!AI.claudeKey(s), hasSarvamKey: !!Voice.sarvamKey(s), claudeKeyFromEnv: !!process.env.ANTHROPIC_API_KEY, sarvamKeyFromEnv: !!process.env.SARVAM_API_KEY };
+  return { ...rest, hasClaudeKey: !!AI.claudeKey(), hasSarvamKey: !!Voice.sarvamKey() };
 }
 app.get('/api/admin/state', requireAdmin, (req, res) => {
   const g = game();
@@ -405,9 +409,7 @@ app.post('/api/admin/settings', requireAdmin, (req, res) => {
   for (const k of ['gameName', 'claudeModel', 'ideaModel', 'sarvamModel', 'sarvamSpeaker', 'narrationLanguage']) if (typeof b[k] === 'string' && b[k].trim()) s[k] = b[k].trim().slice(0, 100);
   if (b.sarvamPace !== undefined) s.sarvamPace = Math.max(0.5, Math.min(2, Number(b.sarvamPace) || 1));
   if (typeof b.showLeaderboard === 'boolean') s.showLeaderboard = b.showLeaderboard;
-  if (typeof b.claudeKey === 'string' && b.claudeKey.trim()) s.claudeKey = b.claudeKey.trim();
-  if (typeof b.sarvamKey === 'string' && b.sarvamKey.trim()) s.sarvamKey = b.sarvamKey.trim();
-  if (b.clearClaudeKey) s.claudeKey = ''; if (b.clearSarvamKey) s.sarvamKey = '';
+  // API keys are not settings: they are read from the server's environment only
   store.audit('admin', 'settings', Object.keys(b).filter(k => !/Key$/.test(k)).join(','));
   store.save(); res.json({ ok: true, settings: settingsView(s) });
 });
@@ -455,6 +457,12 @@ app.post('/api/admin/quarter/start', requireAdmin, wrap(async (req, res) => {
   g.deadline = req.body && req.body.minutes ? new Date(Date.now() + Number(req.body.minutes) * 60000).toISOString() : null;
   store.audit('admin', 'start quarter', `Q${g.quarter}`); store.save(); res.json({ ok: true });
 }));
+// +N minutes on the running timer (or N minutes from now if no timer is running)
+app.post('/api/admin/deadline/extend', requireAdmin, (req, res) => {
+  const g = game(), m = Math.max(1, Math.min(30, Number(req.body && req.body.minutes) || 5));
+  const from = g.deadline && new Date(g.deadline) > new Date() ? new Date(g.deadline).getTime() : Date.now();
+  g.deadline = new Date(from + m * 60000).toISOString(); store.audit('admin', 'extend timer', `+${m} min`); store.save(); res.json({ ok: true, deadline: g.deadline });
+});
 app.post('/api/admin/deadline', requireAdmin, (req, res) => {
   const g = game(); const m = Number(req.body.minutes);
   g.deadline = m > 0 ? new Date(Date.now() + m * 60000).toISOString() : null; store.save(); res.json({ ok: true });
@@ -664,8 +672,11 @@ app.get('/api/admin/roomfilm', requireAdmin, (req, res) => {
 app.post('/api/admin/leaderboard', requireAdmin, (req, res) => { game().settings.showLeaderboard = !!req.body.show; store.save(); res.json({ ok: true }); });
 app.post('/api/admin/reset', requireAdmin, (req, res) => {
   if (req.body.confirm !== 'RESET') return res.status(400).json({ error: 'Type RESET to confirm.' });
-  const keepTeams = !!req.body.keepTeams; const old = game().teams;
-  store.reset(true);
+  // mode: 'quarters' clears results and keeps teams; 'teams' also removes the teams; 'fresh' also returns every setting to its default (AI and voice keys are kept)
+  const mode = ['quarters', 'teams', 'fresh'].includes(req.body.mode) ? req.body.mode : (req.body.keepTeams ? 'quarters' : 'teams');
+  const keepTeams = mode === 'quarters'; const old = game().teams;
+  store.reset(mode !== 'fresh');
+  store.audit('admin', 'reset', mode);
   if (keepTeams) for (const t of old) { const n = { id: t.id, name: t.name, passkey: t.passkey, townId: t.townId, members: [], quarters: {}, history: [], film: null }; n.state = E.initialState(townOf(n)); game().teams.push(n); }
   const ss = store.getSessions(), here = game().roomInfo.id;
   for (const [k, v] of Object.entries(ss)) if (v.kind === 'team' && v.roomId === here) delete ss[k];
@@ -709,7 +720,7 @@ app.delete('/api/admin/rooms/:id', requireAdmin, (req, res) => {
 });
 // Backup of every room in one file (API keys are left out). Restore puts rooms back by id.
 app.get('/api/admin/backup', requireAdmin, (req, res) => {
-  const blank = s => ({ ...s, claudeKey: '', sarvamKey: '' });
+  const blank = ({ claudeKey, sarvamKey, ...s }) => s;
   const out = { kind: 'boundless-backup', version: 2, at: new Date().toISOString(), rooms: store.listRooms().map(g => ({ ...g, settings: blank(g.settings) })) };
   res.setHeader('content-disposition', `attachment; filename="boundless-backup-${out.at.slice(0, 10)}.json"`); res.json(out);
 });
@@ -728,7 +739,7 @@ app.post('/api/admin/restore', requireAdmin, express.json({ limit: '50mb' }), (r
   }
   for (const g of bk.rooms) {
     const old = store.hasRoom(g.roomInfo.id) ? store.get(g.roomInfo.id).settings : {};
-    const settings = { ...g.settings, claudeKey: (g.settings || {}).claudeKey || old.claudeKey || '', sarvamKey: (g.settings || {}).sarvamKey || old.sarvamKey || '' };
+    const { claudeKey, sarvamKey, ...settings } = { ...old, ...(g.settings || {}) };
     store.putRoom(g.roomInfo.id, { ...g, settings });
   }
   store.audit('admin', 'restore', `${bk.rooms.length} room(s)`);

@@ -52,7 +52,7 @@ function nextAction() {
     else btns.push(act('✓ Close decisions and resolve Q1', () => confirm('Close decisions and calculate results?') && api('POST', '/api/admin/quarter/resolve', {})));
     btns.push(h('div', { class: 'rm' }, h('b', {}, '📣 Play the Regional Manager. '), 'Ask locked teams for more: accepting raises their target and unlocks a bigger coin budget; pushing back needs a reason.',
       h('div', { class: 'row', style: { marginTop: '6px' } }, act('Challenge every locked player: +5 points', async () => { const r = await api('POST', '/api/admin/challenge-all', { plus: 5 }); toast(`${r.count} players challenged`); }, 'ghost small'))));
-    btns.push(h('div', { class: 'row', style: { marginTop: '8px' } }, minutes(), act('Set timer', () => api('POST', '/api/admin/deadline', { minutes: Number($('#mins').value) || 0 }), 'ghost small')));
+    btns.push(h('div', { class: 'row', style: { marginTop: '8px' } }, minutes(), act('Set timer', () => api('POST', '/api/admin/deadline', { minutes: Number($('#mins').value) || 0 }), 'ghost small'), act('+5 min', () => api('POST', '/api/admin/deadline/extend', { minutes: 5 }), 'ghost small')));
     return btns;
   }
   if (p === 'pulse') return [h('p', {}, `${S.teams.filter(t => t.pulse).length} of ${S.teams.length} teams have made their pulse choice.`), act('✓ Close the quarter and resolve', () => confirm('Close the quarter?') && api('POST', '/api/admin/quarter/resolve', {}))];
@@ -201,13 +201,13 @@ function viewSettings(m) {
   const field = (k, label, attrs = {}) => [h('label', {}, label), f[k] = h('input', { value: st[k] ?? '', ...attrs })];
   m.append(h('div', { class: 'grid g2', onfocusin: () => { editing = true; } },
     h('div', { class: 'card' }, h('h3', {}, 'Claude (reports and big ideas)'),
-      h('p', { class: 'small' }, st.hasClaudeKey ? h('span', { class: 'pill good' }, st.claudeKeyFromEnv ? 'Key set on the server' : 'Key saved') : h('span', { class: 'pill bad' }, 'No key: template text is used')),
-      h('label', {}, 'Claude API key (type it here, never in chat)'), f.claudeKey = h('input', { type: 'password', placeholder: st.hasClaudeKey ? '•••••••• (leave blank to keep)' : 'sk-ant-…', autocomplete: 'off' }),
+      h('p', { class: 'small' }, st.hasClaudeKey ? h('span', { class: 'pill good' }, 'Key set on the server') : h('span', { class: 'pill bad' }, 'No key: template text is used')),
+      h('p', { class: 'tiny muted' }, 'The key is set on the server only: in Render, Environment → ANTHROPIC_API_KEY.'),
       field('claudeModel', 'Report model'), field('ideaModel', 'Idea-judging model'),
       h('div', { class: 'row', style: { marginTop: '10px' } }, act('Test Claude', async () => { await api('POST', '/api/admin/test-claude'); toast('Claude is connected'); }, 'ghost'))),
     h('div', { class: 'card' }, h('h3', {}, 'Sarvam (voice)'),
-      h('p', { class: 'small' }, st.hasSarvamKey ? h('span', { class: 'pill good' }, st.sarvamKeyFromEnv ? 'Key set on the server' : 'Key saved') : h('span', { class: 'pill bad' }, 'No key: reports play with captions only')),
-      h('label', {}, 'Sarvam API key'), f.sarvamKey = h('input', { type: 'password', placeholder: st.hasSarvamKey ? '•••••••• (leave blank to keep)' : 'Sarvam subscription key', autocomplete: 'off' }),
+      h('p', { class: 'small' }, st.hasSarvamKey ? h('span', { class: 'pill good' }, 'Key set on the server') : h('span', { class: 'pill bad' }, 'No key: reports play with captions only')),
+      h('p', { class: 'tiny muted' }, 'The key is set on the server only: in Render, Environment → SARVAM_API_KEY.'),
       field('sarvamModel', 'Voice model (bulbul:v3)'), field('sarvamSpeaker', 'Speaker (e.g. priya, kavya, rahul, aditya)'), field('sarvamPace', 'Pace (0.5–2)', { type: 'number', step: 0.1 }),
       h('label', {}, 'Narration language'), f.narrationLanguage = h('select', {}, h('option', { value: 'english', selected: st.narrationLanguage === 'english' }, 'Indian English'), h('option', { value: 'hinglish', selected: st.narrationLanguage === 'hinglish' }, 'Hinglish')),
       h('div', { class: 'row', style: { marginTop: '10px' } }, act('Test voice', async () => { const r = await api('POST', '/api/admin/test-sarvam'); new Audio(r.clip).play(); toast('Playing a test clip'); }, 'ghost'))),
@@ -217,8 +217,15 @@ function viewSettings(m) {
         body.sarvamPace = Number(body.sarvamPace); await api('POST', '/api/admin/settings', body); editing = false; toast('Saved');
       })),
       h('hr'), h('h3', {}, `Data – ${S.roomInfo.name}`), h('a', { class: 'btn ghost small', href: '/api/admin/export' }, '⬇ Export this room'),
-      h('p', { class: 'small muted' }, 'Reset clears all quarters in this room only. You can keep the teams and passkeys.'),
-      act('Reset this room…', async () => { const c = prompt(`Type RESET to clear all quarters in ${S.roomInfo.name}`); if (c !== 'RESET') return; await api('POST', '/api/admin/reset', { confirm: 'RESET', keepTeams: confirm('Keep the teams and passkeys?') }); toast('Room reset'); }, 'danger small')),
+      h('p', { class: 'small muted' }, 'Reset affects this room only, and cannot be undone. Export the room first if you want to keep the results.'),
+      h('div', { class: 'row' }, ...[
+        ['quarters', 'Clear results, keep teams', 'all quarters, reports and scores. Teams and passkeys stay'],
+        ['teams', 'Clear results and teams', 'all quarters, reports, scores, teams and passkeys. Settings stay'],
+        ['fresh', 'Fresh game (everything)', 'all quarters, reports, scores, teams, passkeys and settings. API keys are on the server and are not affected'],
+      ].map(([mode, label, what]) => act(label + '…', async () => {
+        const c = prompt(`This deletes ${what} in ${S.roomInfo.name}. It cannot be undone.\n\nType RESET to confirm.`); if (c !== 'RESET') return;
+        await api('POST', '/api/admin/reset', { confirm: 'RESET', mode }); editing = false; toast(mode === 'fresh' ? 'Fresh game ready' : 'Room reset');
+      }, 'danger small')))),
     viewRooms()));
 }
 function viewRooms() {

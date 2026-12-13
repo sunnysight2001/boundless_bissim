@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-function sarvamKey(settings) { return process.env.SARVAM_API_KEY || settings.sarvamKey || ''; }
+// The key lives only in the server's environment (Render → Environment), never in the game data.
+function sarvamKey() { return process.env.SARVAM_API_KEY || ''; }
 
 async function speak(settings, text, dir) {
   const key = sarvamKey(settings);

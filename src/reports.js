@@ -5,6 +5,7 @@
 const C = require('./config');
 const E = require('./engine');
 const K = require('./competencies');
+const F = require('./field');
 
 const L = x => `₹${(Math.round(x * 10) / 10).toLocaleString('en-IN')} lakh`;
 const P = x => `${Math.round(x * 100)}%`;
@@ -508,6 +509,7 @@ function quarterFacts(team, q, game) {
     newCustomersWon: r.wins.map(id => cust(id).name),
     activities: acts.map(a => ({ activity: a.name, where: a.customers.join(', '), whatHappened: a.what, learning: a.learning })),
     relationships: rel.slice(0, 4).map(x => ({ customer: x.name, from: x.before, to: x.after, why: x.reasons.slice(0, 2).map(y => y.text), voice: x.voice })),
+    fieldTeam: r.people ? F.report(r.people).mrs.map(m => ({ mr: m.name, type: m.label, moves: m.moves.map(x => `${x.name} (${x.fit} fit)`), reward: m.reward, chosenCustomersOnBeat: m.load, motivation: `${m.will.from} → ${m.will.to}`, skill: `${m.skill.from} → ${m.skill.to}`, voice: m.voice, left: m.left })) : null,
     bigIdea: bi ? { text: bi.idea.slice(0, 300), verdict: bi.verdict, learning: bi.learning, added: L(r.ideaSales), reach: bi.reach, yourOdds: bi.odds, oddsCheck: bi.oddsCheck } : null,
     news: r.news.map(n => ({ title: n.title, kind: n.kind, outcome: n.ok ? (n.kind === 'opportunity' ? 'opportunity taken' : 'threat handled') : (n.kind === 'opportunity' ? 'opportunity missed' : 'threat hit us'), line: n.line })),
     wentWell: ins.right.map(x => x.text), toFix: ins.fix.map(x => x.text), tipsForNextQuarter: ins.tips.map(x => x.text),
@@ -552,7 +554,7 @@ function quarterVisual(team, q, game) {
     }),
     news: r.news, copiedNext: r.copiedNext, activities: C.ACTIVITIES.map(a => ({ id: a.id, name: a.name, icon: a.icon })),
     coins: d.coins, idea: d.idea ? { text: d.idea, type: h.idea.type, fit: h.idea.fit, sales: r.ideaSales, summary: h.idea.summary || '' } : null,
-    insights: quarterInsights(team, q), summary: execSummary(team, q), relationships: relationships(team, q), skus: skuReport(team, q), bigIdea: bigIdeaReview(team, q), persona: personaFor(team, q, game), thinkBig: thinkBigReview(team, q),
+    insights: quarterInsights(team, q), summary: execSummary(team, q), relationships: relationships(team, q), skus: skuReport(team, q), bigIdea: bigIdeaReview(team, q), persona: personaFor(team, q, game), thinkBig: thinkBigReview(team, q), field: F.report(r.people),
     rm: rmChallenge(team, q), peers: game ? peers(game, team, q) : null, survey: q === 2 ? marketSurvey(team, q) : null, lookBack: q >= 3 ? retrospective(team, q) : null,
   };
 }

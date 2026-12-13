@@ -104,6 +104,23 @@ function relList(rows, n = 6) {
       r.voice ? h('div', { class: 'voice' }, r.voice) : null,
       r.reasons.length ? h('div', { class: 'tiny', style: { opacity: .75 } }, r.reasons.slice(0, 3).map(x => `${x.delta > 0 ? '+' : ''}${x.delta} ${x.text}`).join(' · ')) : null))));
 }
+// Field team: each MR's moves, how their skill and motivation moved, and their own words.
+function fieldList(F) {
+  const LV = { high: 'High', good: 'Good', developing: 'Developing', low: 'Low' };
+  const arrow = x => `${LV[x.from]}${x.from !== x.to ? ` → ${LV[x.to]}` : ''}${x.up ? ' ▲' : x.down ? ' ▼' : ''}`;
+  const FIT = { right: ['good', 'right fit'], partial: ['', 'partial fit'], wrong: ['bad', 'wrong fit'] };
+  return h('div', {},
+    h('div', { class: 'row small', style: { gap: '8px', flexWrap: 'wrap', marginBottom: '8px' } }, h('span', { class: 'pill' }, `Support matched to need: ${F.coaching}/100`), h('span', { class: 'pill' }, `Work spread across beats: ${F.balance}/100`),
+      F.offer ? h('span', { class: `pill ${F.offer.kept ? 'good' : 'bad'}` }, F.offer.kept ? `${F.offer.mr} turned down ChocoZing` : `${F.offer.mr} left for ChocoZing`) : null,
+      F.missedTarget ? h('span', { class: 'pill bad' }, 'A badly missed target last quarter wore the team down') : null),
+    h('div', { class: 'rels' }, F.mrs.map((m, i) => h('div', { class: 'relrow rise', style: { animationDelay: `${0.15 + i * 0.12}s` } },
+      h('div', { class: 'rface', style: { display: 'grid', placeItems: 'center', fontWeight: 700, background: 'var(--s1)', color: '#fff' } }, m.name.split(' ').map(x => x[0]).join('')),
+      h('div', { class: 'grow' }, h('div', { class: 'row', style: { justifyContent: 'space-between' } }, h('b', {}, `${m.name}${m.left ? ' (left)' : ''}`), h('span', { class: 'tiny muted' }, m.label)),
+        h('div', { class: 'small' }, `Skill: ${arrow(m.skill)} · Motivation: ${arrow(m.will)} · ${m.load} chosen customer${m.load === 1 ? '' : 's'} on the beat${m.overloaded ? ' (overloaded)' : m.idle ? ' (idle)' : ''}${m.beatGrowth != null ? ` · beat ${m.beatGrowth >= 0 ? '+' : ''}${Math.round(m.beatGrowth * 100)}%` : ''}`),
+        h('div', { class: 'row', style: { gap: '6px', flexWrap: 'wrap', margin: '4px 0' } }, m.moves.length ? m.moves.map(x => h('span', { class: `pill ${FIT[x.fit][0]}` }, `${x.name}: ${FIT[x.fit][1]}`)) : h('span', { class: 'pill' }, 'Routine joint day only'),
+          m.reward ? h('span', { class: `pill ${m.reward === 'earned' ? 'good' : 'bad'}` }, m.reward === 'earned' ? '🏅 Rewarded' : '🏅 Reward not earned') : null),
+        h('div', { class: 'voice' }, m.voice))))));
+}
 // Activity effectiveness: what each activity was for, what it did, and the learning.
 const VERD = { good: ['pill good', '✓ Worked'], ok: ['pill', '• Mixed'], bad: ['pill bad', '✗ Fix'] };
 function actTable(acts) {
@@ -453,6 +470,7 @@ function belowQuarter(rep) {
     sec('Customer by customer', 'Each customer you worked on: last quarter (○) to this quarter (●). Pink bars are prospects on their way to signing.', el => el.append(customerChart(v.customers, null, 720),
       h('div', { class: 'row', style: { gap: '8px', flexWrap: 'wrap', marginTop: '8px' } }, v.customers.filter(c => c.lead).map(c => h('span', { class: `pill ${c.fit >= 0.7 ? 'good' : c.fit < 0.5 ? 'bad' : ''}` }, `${c.name}: led with ${c.lead === 'range' ? 'the full range' : skuName(c.lead)}${c.fit < 0.5 ? ' (did not suit)' : c.fit >= 0.7 ? ' ✓' : ''}`))))),
     sec('Relationships and customer voice', 'Every customer remembers what you did, and what you did not do.', el => el.append(relList(v.relationships, 12))),
+    v.field ? sec('Your field team', 'Your MRs grow the business on their beats. The right support for each MR’s need builds skill and motivation that carry into next quarter.', el => el.append(fieldList(v.field))) : null,
     sec('Activity effectiveness', `You used ${v.coinsSpent} of ${v.budget} Cocoa Coins. Colour shows how much the customers you chose like each activity.`, el => el.append(coinChart(I.activities, 720),
       h('div', { class: 'row small', style: { gap: '14px', margin: '6px 0 12px' } }, Object.values(FIT).map(x => h('span', {}, h('i', { class: 'sw', style: { background: x.color } }), x.label))),
       h('div', { style: { overflowX: 'auto' } }, actTable(I.activities)))),

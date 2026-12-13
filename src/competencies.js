@@ -1,4 +1,4 @@
-// The six leadership competencies on the spider graph. Each one blends one or two of the eight game measures
+// The seven leadership competencies on the spider graph. Each one blends one or two of the ten game measures
 // (engine.DIMENSIONS) and is aligned with a recognised leadership model. It is a behaviour-based reading of how the
 // player ran the simulation, like an assessment-centre exercise, not a psychometric or personality test.
 // For every quarter the report shows what shapes each score, the player's own evidence (+ / -), an imbalance note
@@ -50,6 +50,14 @@ const COMPETENCIES = [
     overused: 'Profit from a few premium stores can leave volume and new customers behind.',
     ask: 'Where are you giving up volume to protect margin?',
     tip: 'Push premium products where shoppers want them, and use retailer schemes only where they pay back.',
+  },
+  {
+    name: 'People leadership', model: 'Situational Leadership (Hersey and Blanchard)', from: ['Coaching', 'Team balance'],
+    shape: 'Whether each MR got the support they needed (joint field work for the new, coaching for the stalled, a review for the coasting, reward for the deserving), and whether your plan spread the work fairly across their beats.',
+    overused: 'Spending all your time on people can pull you away from customers, and leaning on your star MR lets the rest of the team stall.',
+    ask: 'Which MR have you not really seen this quarter, and what do they need from you?',
+    tip: 'Match each move to the MR’s need: show the new one how, coach the stalled one, review the coasting one, and reward results.',
+    imbalance: { Coaching: 'You support your MRs well, but your plan overloads some beats and leaves others idle.', 'Team balance': 'You spread the work fairly, but your support does not match what each MR needs.' },
   },
 ];
 const NAMES = COMPETENCIES.map(c => c.name);
@@ -124,6 +132,25 @@ function evidence(team, q, town, activities) {
   else add(V, 'minus', `Premium products made only ${P(r.premiumShare)} of your sales.`);
   if (margin >= 0.15) add(V, 'plus', `Your profit margin was ${P(margin)}.`);
   else add(V, 'minus', `Your profit margin was only ${P(margin)}${d.acts.scheme && d.acts.scheme.length >= 2 ? `; retailer schemes at ${d.acts.scheme.length} customers ate into it` : ''}.`);
+
+  // People leadership
+  const L = NAMES[6], pp = r.people;
+  if (pp) {
+    const MV = { joint: 'extra joint field work', coach: 'a coaching conversation', review: 'a performance review' };
+    const good = [], bad = [];
+    for (const m of pp.mrs) for (const x of m.moves) (x.fit >= 0.9 ? good : x.fit <= 0.3 ? bad : []).push(`${MV[x.act]} with ${m.name} (${m.label.toLowerCase()})`);
+    if (good.length) add(L, 'plus', `The right support: ${list(good.slice(0, 2))}.`);
+    if (bad.length) add(L, 'minus', `Support that did not fit the need: ${list(bad.slice(0, 2))}.`);
+    const rw = pp.mrs.find(m => m.reward);
+    if (rw) add(L, rw.reward.deserved === false ? 'minus' : 'plus', rw.reward.deserved === false ? `You rewarded ${rw.name}, whose beat did not grow the most: the team noticed.` : `You rewarded ${rw.name}${rw.reward.deserved ? ', whose beat grew the most' : ''}.`);
+    const over = pp.mrs.filter(m => m.overloaded), idle = pp.mrs.filter(m => m.idle);
+    if (over.length) add(L, 'minus', `${list(over.map(m => m.name))} had ${over[0].load} of your chosen customers on one beat: overloaded.`);
+    if (idle.length) add(L, 'minus', `${list(idle.map(m => m.name))} had none of your chosen customers this quarter.`);
+    if (!over.length && !idle.length) add(L, 'plus', 'Your chosen customers were spread fairly across your MRs’ beats.');
+    if (pp.offer) add(L, pp.offer.kept ? 'plus' : 'minus', pp.offer.kept ? `${pp.offer.mr} turned down ChocoZing’s offer and stayed.` : `${pp.offer.mr} accepted ChocoZing’s offer and left.`);
+    if (pp.missedTarget) add(L, 'minus', 'Last quarter’s target was missed by more than 5%: a number nobody could reach wore your MRs down.');
+    if (!pp.mrs.some(m => m.moves.length) && !rw) add(L, 'minus', 'You made no leadership moves beyond the routine joint day.');
+  }
 
   for (const k of Object.keys(out)) { out[k].plus = out[k].plus.slice(0, 2); out[k].minus = out[k].minus.slice(0, 2); }
   return out;

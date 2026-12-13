@@ -58,6 +58,14 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         assert(me.thinkBig && me.thinkBig.path.target > 0 && me.thinkBig.nudge && me.thinkBig.opps, 'think-big coach');
         const state = { customers: Object.fromEntries(me.town.customers.map(c => [c.id, { status: c.status, progress: c.progress, fatigue: c.fatigue, lastSales: c.lastSales, rel: c.rel }])), copied: me.copiedActivity ? [{ activity: me.copiedActivity, fromQ: q - 1 }] : [], ideaTypes: [], lastSales: me.lastSales, startSales: me.startSales, credible: me.credible };
         const plan = smartPlan(town, state, q, { target: Math.round(me.cumulative * 100) + 12, ho: false });
+        assert(me.field && me.field.mrs.length === 3 && me.field.mrs.every(m => m.beat.length === 4 && m.skill && m.will && m.skill.length < 12), 'field team: three MRs with fixed beats, levels not numbers');
+        assert(q !== 3 || me.field.alert, 'Q3: the senior MR has a rival offer');
+        const mr = me.field.mrs;
+        plan.people = { moves: [{ mr: mr[0].id, act: 'coach' }, { mr: mr[1].id, act: 'review' }, { mr: mr[2].id, act: 'joint' }], reward: q === 2 || q === 3 ? mr[0].id : null };
+        if (i === 0 && q === 1) {
+          const tooMany = await p.a('POST', '/api/lock', { decision: { ...plan, people: { moves: [...plan.people.moves, { mr: mr[0].id, act: 'joint' }], reward: null } } });
+          assert(!tooMany.data.ok && /3 leadership moves/.test(tooMany.data.error || ''), 'a fourth leadership move is refused');
+        }
         plan.idea = i === 2 ? '' : 'Run a Cacao Nation tasting stall at the town fair with a selfie corner and a quiz for families, and give winners a mini pack.';
         plan.ideaWhy = 'Families at the fair'; plan.ideaHow = 'A stall, sampling and a quiz'; plan.ideaGoal = 'Two new stores and more family packs'; plan.ideaCsf = 'The fair committee gives us a stall; stock arrives on time'; plan.ideaOdds = 75;
         if (i === 0) { const id = plan.grow[0]; plan.lead[id] = [...new Set([plan.lead[id] === 'range' ? 'classic' : plan.lead[id], 'mini'])]; } // several products at one customer
@@ -128,9 +136,11 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       assert(v.skus.rows.length >= 4 && v.skus.customers.length, 'product report');
       assert(v.peers && v.peers.sameTown.length === 2, 'peers from the same town');
       if (i_bi(v)) assert(v.bigIdea.odds === 75 && v.bigIdea.csf && v.bigIdea.oddsCheck, 'big idea review keeps the odds and success factors');
-      assert(v.persona && v.persona.style.name && Object.keys(v.persona.now).length === 6 && Object.keys(v.persona.dims).length === 8 && v.persona.grow.tip, 'quarterly persona: six competencies from eight measures');
-      assert(v.persona.items.length === 6 && v.persona.items.every(c => c.model && c.shape && c.from.length && c.plus.length + c.minus.length > 0 && c.score >= 0 && c.score <= 100), 'every competency has a model, what shapes it and evidence');
-      assert(v.persona.room && Object.keys(v.persona.room).length === 6, 'room average on the spider graph');
+      assert(v.persona && v.persona.style.name && Object.keys(v.persona.now).length === 7 && Object.keys(v.persona.dims).length === 10 && v.persona.grow.tip, 'quarterly persona: seven competencies from ten measures');
+      assert(v.field && v.field.mrs.length === 3 && v.field.mrs.every(m => m.voice && m.skill.from && m.will.to) && v.field.coaching >= 0, 'report: field team with MR voices');
+      if (q === 3) assert(v.field.offer && typeof v.field.offer.kept === 'boolean', 'report: the senior MR offer is resolved in Q3');
+      assert(v.persona.items.length === 7 && v.persona.items.every(c => c.model && c.shape && c.from.length && c.plus.length + c.minus.length > 0 && c.score >= 0 && c.score <= 100), 'every competency has a model, what shapes it and evidence');
+      assert(v.persona.room && Object.keys(v.persona.room).length === 7, 'room average on the spider graph');
       const topC = v.persona.items.slice().sort((a, b) => b.score - a.score)[0];
       assert(topC.score >= 75 ? v.persona.watch && v.persona.watch.name === topC.name && v.persona.watch.overused : v.persona.watch === null, 'watch-out for the strongest area only at 75 or more');
       if (q === 3) console.log('Competencies:', v.persona.items.map(c => `${c.name} ${c.score} (+${c.plus.length}/−${c.minus.length})`).join(', '), v.persona.watch ? `· watch-out: ${v.persona.watch.name}` : '');
