@@ -26,10 +26,41 @@ Any Node host with a **persistent disk** will do. Render.com is one example:
 4. Set these environment variables:
    - `ADMIN_PASSWORD`: a strong password for facilitators
    - `DATA_DIR=/var/data`: where the game state is kept
+   - Or, instead of a disk: `DATABASE_URL` pointing at a Postgres database (see below)
    - Optional: `ANTHROPIC_API_KEY` and/or `GEMINI_API_KEY`. You can also enter keys in the console under Settings.
 5. Open the service URL. Players use `/`, facilitators use `/admin`.
 
-Avoid free tiers that sleep or wipe the disk. A running game lives in `DATA_DIR/game.json`.
+A running game lives in `DATA_DIR/rooms/<ROOM>.json` (one file per room).
+
+## Run it without paying for hosting
+
+All three options keep every record. Pick one.
+
+**Option 1. Laptop in the training room (no internet needed, nothing to pay).**
+Run `npm start` on the facilitator laptop. Find the laptop's Wi-Fi address (`ipconfig` on Windows, look for IPv4 Address, for example `192.168.1.23`). Players on the same Wi-Fi open `http://192.168.1.23:3000`. Allow Node through the Windows firewall when asked. Every record stays in the `data` folder on the laptop. Some hotel and office Wi-Fi networks block devices from reaching each other; if phones can't open the address, use a phone hotspot or a small travel router instead. Keep the laptop plugged in and stop it from sleeping during the session.
+
+**Option 2. Render free tier plus a free Postgres database (players can join from anywhere).**
+Render's free web services have no persistent disk: files are lost on every restart, redeploy and spin-down, and the service spins down after 15 minutes without traffic (about one minute to wake up). So keep the game state in a database instead:
+1. Create a free Postgres database (Neon works well; Render's own free Postgres expires after 30 days, so avoid it for this).
+2. Copy its connection string, for example `postgresql://user:pass@host/dbname?sslmode=require`.
+3. On the Render service, set `DATABASE_URL` to that string, plus `ADMIN_PASSWORD`. No disk is needed.
+4. Deploy. The console's Settings tab then says records are saved in the database.
+The app creates its one table (`boundless_state`) by itself. Every change is written within a fraction of a second, and pending writes are saved when Render stops the service. Players' pages refresh every 5 seconds, so the service stays awake while a session is running. Open the site a couple of minutes before the session starts so the first player doesn't wait for it to wake.
+
+**Option 3. Any host plus backups.**
+Settings & export has **Download full backup** (every room, team, decision, report and rating; API keys left out) and **Restore from a backup**. Even on a host that wipes its disk, downloading a backup after each round means nothing is lost.
+
+## Two or more rooms on one server
+
+One server can run several rooms at the same time. Each room is a separate game: its own passkeys, round control, timer, event schedule, reports, ratings, leaderboard and exports. Scores never mix.
+
+1. In the facilitator console, click **+ New room** in the top bar and give it a name (for example "Room B – Hall 2"). AI settings are copied from the room you were in.
+2. Pick the room you are running from the **Room** menu in the top bar. Every tab then shows that room only.
+3. Generate passkeys inside each room. Passkeys are unique across the whole server, so players simply enter their passkey and land in the right room. Their top bar shows the room name.
+4. Two facilitators can run two rooms at once from two laptops with the same admin password; each laptop remembers its own room.
+5. Reset, CSV export and audit export work on the current room only. **Download full backup** covers all rooms.
+
+Data from the earlier single-game version (`DATA_DIR/game.json`) is imported automatically as a room called "Main room" on first start; the old file is left in place.
 
 ## Running a session (facilitator)
 
@@ -56,4 +87,6 @@ Avoid free tiers that sleep or wipe the disk. A running game lives in `DATA_DIR/
 ```
 npm test             # engine acceptance tests (design doc section 17.2)
 node test/e2e.js     # full API run: 2 teams, several members, 5 rounds
+node test/rooms.js   # two rooms side by side, restart, backup and restore
+# with Postgres: DATABASE_URL=postgresql://... node test/rooms.js
 ```

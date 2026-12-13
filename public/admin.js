@@ -18,6 +18,16 @@ $('#lf').addEventListener('submit', async e => {
 function boot() {
   $('#app-view').classList.remove('hidden');
   $('#logout').onclick = async () => { await api('/api/admin/logout', { body: {} }); location.reload(); };
+  $('#tb-room').onchange = async e => {
+    try { await api('/api/admin/rooms/select', { body: { roomId: e.target.value } }); Object.keys(sel).forEach(k => sel[k] = null); await reload(); toast(`Now working in ${OV.room.name}.`); }
+    catch (x) { toast(x.message, true); }
+  };
+  $('#tb-newroom').onclick = async () => {
+    const name = prompt('Name for the new room (for example "Room B – Hall 2"). It starts empty, with its own teams, passkeys and scores.');
+    if (!name) return;
+    try { await api('/api/admin/rooms', { body: { name } }); Object.keys(sel).forEach(k => sel[k] = null); await reload(); toast(`Room "${OV.room.name}" created. Generate its team passkeys under Teams & passkeys.`); }
+    catch (x) { toast(x.message, true); }
+  };
   setupTabs($('#app-view'), t => { activeTab = t; renderTab(true); });
   setInterval(poll, 5000);
 }
@@ -33,6 +43,10 @@ async function poll() {
 async function reload() { OV = await api('/api/admin/overview'); lastSig = JSON.stringify(OV); renderTop(); renderTab(true); }
 
 function renderTop() {
+  const rs = $('#tb-room');
+  const opts = OV.rooms.map(r => `<option value="${r.id}" ${r.id === OV.room.id ? 'selected' : ''}>${esc(r.name)} · R${r.currentRound}/5 · ${r.teams} team${r.teams === 1 ? '' : 's'}</option>`).join('');
+  if (document.activeElement !== rs && rs.dataset.opts !== opts) { rs.innerHTML = opts; rs.dataset.opts = opts; }
+  document.title = `BOUNDLESS – ${OV.room.name}`;
   $('#tb-status').textContent = `Round ${OV.currentRound}/5 · ${STATUS[OV.status]}`;
   countdown($('#tb-deadline'), OV.status === 'open' ? OV.deadline : null);
   $('#tb-deadline').classList.toggle('hidden', !(OV.status === 'open' && OV.deadline));
@@ -94,7 +108,7 @@ function renderControl() {
 function renderTeams() {
   const origin = location.origin;
   $('#a-teams').innerHTML = `
-  <div class="card"><h2>Team passkeys</h2>
+  <div class="card"><h2>Team passkeys – ${esc(OV.room.name)}</h2>
     <p class="muted">One passkey per team. Every member logs in with the team passkey and their own name, so each person's proposals are recorded. Only passkeys generated here can log in. New teams get the next territory (A–F) – you can change it before Round 1.</p>
     <div class="row"><label class="inline">Generate <input type="number" id="n" value="2" min="1" max="30" style="width:70px"> passkeys</label><button class="primary" id="gen">Generate</button>
       <a class="btn" href="/api/admin/passkeys.csv">Download CSV</a><button id="print">Print passkey cards</button></div>
@@ -113,7 +127,7 @@ function renderTeams() {
         ${OV.currentRound === 0 ? `<button class="small danger" data-del="${t.id}">Delete</button>` : ''}
       </td></tr>`).join('') || '<tr><td colspan="5" class="muted">No teams yet.</td></tr>'}
   </table></div></div>
-  <div id="cards" class="hidden"><div class="printgrid">${OV.teams.filter(t => !t.revoked).map(t => `<div class="passcard"><div class="muted">BOUNDLESS – The Chocolate Brand Challenge</div><h2>${esc(t.name)}</h2><div class="key">${t.passkey}</div><p>Go to <b>${esc(origin)}</b><br>Enter this passkey and your own name.</p></div>`).join('')}</div></div>`;
+  <div id="cards" class="hidden"><div class="printgrid">${OV.teams.filter(t => !t.revoked).map(t => `<div class="passcard"><div class="muted">BOUNDLESS – The Chocolate Brand Challenge · ${esc(OV.room.name)}</div><h2>${esc(t.name)}</h2><div class="key">${t.passkey}</div><p>Go to <b>${esc(origin)}</b><br>Enter this passkey and your own name.</p></div>`).join('')}</div></div>`;
   $('#gen').onclick = () => act('/api/admin/passkeys', { count: Number($('#n').value) }, 'Passkeys created.');
   $('#print').onclick = () => { const w = window.open('', '_blank'); w.document.write(`<html><head><link rel="stylesheet" href="/app.css"></head><body style="padding:20px">${$('#cards').innerHTML}<script>setTimeout(()=>print(),300)<\/script></body></html>`); w.document.close(); };
   $$('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); toast('Copied'); });
@@ -220,7 +234,7 @@ async function renderReports(full) {
 function renderLeaderboard() {
   const L = OV.leaderboard;
   $('#a-leaderboard').innerHTML = `
-  <div class="card"><h2>Leaderboard</h2>
+  <div class="card"><h2>Leaderboard – ${esc(OV.room.name)}</h2>
     <p class="muted">Two separate awards. <b>Business Performance</b> is cumulative and normalised to each team's own territory baseline. <b>BOUNDLESS Leadership</b> is the average of facilitator ratings. Teams do not compete for the same consumers.</p>
     <div class="tablewrap"><table>
     <tr><th>#</th><th>Team</th><th>Terr.</th><th class="num">Business</th><th class="num">Leadership</th><th class="num">Growth vs trend</th><th class="num">Share</th><th class="num">Net revenue</th><th class="num">Op. result</th><th class="num">Cash</th>${META.businessWeights.map(w => `<th class="num" title="${esc(w.label)}">${esc(w.label.split(' ')[0])}</th>`).join('')}</tr>
@@ -252,12 +266,26 @@ function renderSettings(full) {
     <div><label>Game name</label><input id="gname" value="${esc(s.gameName)}" style="width:100%"></div>
     <label class="inline"><input type="checkbox" id="slb" ${s.showLeaderboard ? 'checked' : ''}> Show leaderboard (published rounds only) to players</label>
     <div class="row"><button class="primary" id="savegame">Save</button></div>
-    <h3 style="margin-top:12px">Export</h3>
+    <h3 style="margin-top:12px">Export this room</h3>
     <div class="row"><a class="btn" href="/api/admin/export.csv">Results CSV</a><a class="btn" href="/api/admin/export">Full audit JSON</a><a class="btn" href="/api/admin/passkeys.csv">Passkeys CSV</a></div>
-    <h3 style="margin-top:12px">Reset</h3>
-    <p class="hint">Deletes all teams, passkeys, decisions and results. Settings and keys are kept. Export first.</p>
-    <div class="row"><input id="rst" placeholder="Type RESET"><button class="danger" id="reset">Reset game</button></div>
-  </div></div></div>`;
+    <h3 style="margin-top:12px">Reset this room</h3>
+    <p class="hint">Deletes this room's teams, passkeys, decisions and results. Other rooms are not touched. Settings and keys are kept. Export first.</p>
+    <div class="row"><input id="rst" placeholder="Type RESET"><button class="danger" id="reset">Reset ${esc(OV.room.name)}</button></div>
+  </div></div></div>
+  <div class="grid g2">
+  <div class="card"><h2>Rooms</h2>
+    <p class="muted">Each room is a separate game on this server: its own passkeys, rounds, timer, reports and leaderboard. Players are taken to the right room by their passkey. Pick the room you are running from the <b>Room</b> menu at the top. Two facilitators can run two rooms at the same time from two laptops.</p>
+    <div class="row"><label class="inline">Name of this room <input id="rname" value="${esc(OV.room.name)}" style="width:220px"></label><button id="saverename">Rename</button></div>
+    <table style="margin-top:10px"><tr><th>Room</th><th>Round</th><th class="num">Teams</th><th></th></tr>
+    ${OV.rooms.map(r => `<tr><td><b>${esc(r.name)}</b>${r.id === OV.room.id ? ' <span class="badge teal">you are here</span>' : ''}</td><td>${r.currentRound}/5 · ${esc(STATUS[r.status])}</td><td class="num">${r.teams}</td><td>${OV.rooms.length > 1 && r.currentRound === 0 ? `<button class="small danger" data-delroom="${r.id}">Delete</button>` : ''}</td></tr>`).join('')}
+    </table></div>
+  <div class="card"><h2>Backup & restore (all rooms)</h2>
+    <p class="muted">${OV.storage === 'database' ? 'Records are saved <b>in the database</b>, so they survive server restarts.' : 'Records are saved <b>in files on this server</b>. On a host that wipes its disk on restart (such as the free tier of Render), download a backup after every round.'} A backup holds every room, team, decision, report and rating. API keys are left out.</p>
+    <div class="row"><a class="btn primary" href="/api/admin/backup">Download full backup</a></div>
+    <h3 style="margin-top:12px">Restore from a backup</h3>
+    <p class="hint">Rooms in the file replace rooms with the same id on this server. Other rooms are kept.</p>
+    <div class="row"><input type="file" id="rfile" accept=".json,application/json"><input id="rconf" placeholder="Type RESTORE" style="width:130px"><button class="danger" id="restore">Restore</button></div>
+  </div></div>`;
   $('#saveai').onclick = async () => {
     const body = { aiProvider: $('#prov').value, claudeModel: $('#cm').value, geminiModel: $('#gm').value, autoDraftOnResolve: $('#auto').checked };
     if ($('#ck').value) body.claudeKey = $('#ck').value; if ($('#gk').value) body.geminiKey = $('#gk').value;
@@ -266,7 +294,22 @@ function renderSettings(full) {
   const test = p => async () => { toast(`Testing ${p}…`); try { const o = await api('/api/admin/settings/test', { body: { provider: p } }); toast(`${p} OK (${o.model}): ${o.reply}`); } catch (x) { toast(x.message, true); } };
   $('#testc').onclick = test('claude'); $('#testg').onclick = test('gemini');
   $('#savegame').onclick = () => act('/api/admin/settings', { gameName: $('#gname').value, showLeaderboard: $('#slb').checked }, 'Saved.');
-  $('#reset').onclick = async () => { if (!confirm('Really reset the whole game? This cannot be undone.')) return; await act('/api/admin/reset', { confirm: $('#rst').value }, 'Game reset.'); };
+  $('#reset').onclick = async () => { if (!confirm(`Really reset ${OV.room.name}? This cannot be undone. Other rooms are not affected.`)) return; await act('/api/admin/reset', { confirm: $('#rst').value }, 'Room reset.'); };
+  $('#saverename').onclick = async () => { try { await api('/api/admin/room', { method: 'PATCH', body: { name: $('#rname').value } }); toast('Room renamed.'); await reload(); } catch (x) { toast(x.message, true); } };
+  $$('[data-delroom]').forEach(b => b.onclick = async () => {
+    if (!confirm('Delete this room and its passkeys? Only rooms where no round has been opened can be deleted.')) return;
+    try { await api(`/api/admin/rooms/${b.dataset.delroom}`, { method: 'DELETE' }); toast('Room deleted.'); await reload(); renderSettings(true); } catch (x) { toast(x.message, true); }
+  });
+  $('#restore').onclick = async () => {
+    const f = $('#rfile').files[0];
+    if (!f) return toast('Choose a backup file first.', true);
+    if (!confirm('Restore from this backup? Rooms in the file replace rooms with the same id on this server.')) return;
+    try {
+      const backup = JSON.parse(await f.text());
+      const o = await api('/api/admin/restore', { body: { backup, confirm: $('#rconf').value } });
+      toast(`Restored: ${o.restored.join(', ')}`); await reload(); renderSettings(true);
+    } catch (x) { toast(x.message, true); }
+  };
 }
 
 start();

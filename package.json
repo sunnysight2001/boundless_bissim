@@ -6,7 +6,8 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "test": "node test/acceptance.js"
+    "test": "node test/acceptance.js",
+    "test:rooms": "node test/rooms.js"
   },
   "engines": {
     "node": ">=20"
@@ -16,6 +17,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
     "cookie-parser": "^1.4.7",
-    "express": "^4.22.3"
+    "express": "^4.22.3",
+    "pg": "^8.23.1"
   }
 }

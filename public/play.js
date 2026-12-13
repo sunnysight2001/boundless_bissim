@@ -29,7 +29,7 @@ async function refresh() {
 }
 
 function renderAll(resetForm) {
-  $('#tb-team').textContent = `${ME.team.name} · Territory ${ME.team.territoryId}`;
+  $('#tb-team').textContent = `${ME.team.name} · Territory ${ME.team.territoryId}${ME.game.room ? ` · ${ME.game.room}` : ''}`;
   const published = ME.publishedRounds.includes(ME.game.round);
   $('#tb-round').textContent = ME.game.round ? `Round ${ME.game.round}/${ME.game.totalRounds} · ${published && ['resolved', 'finished'].includes(ME.game.status) ? 'report published' : statusLabel(ME.game.status)}` : 'Waiting to start';
   $('#tb-member').textContent = `Signed in as ${ME.member}`;
