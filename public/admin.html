@@ -8,12 +8,16 @@
 <body>
 <div class="topbar"><div class="wrap">
   <div class="brand">BOUND<b>LESS</b> <span class="small" style="font-family:'DM Sans'">Facilitator</span></div>
+  <span id="roombox" class="hidden" style="display:inline-flex;gap:6px;align-items:center" title="Each room is a separate game with its own players and scores">
+    <select id="room" style="width:auto;padding:5px 8px;font-size:13px;font-weight:600"></select>
+    <button class="ghost small" style="color:var(--cream);border-color:rgba(255,255,255,.3)" id="newroom">+ Room</button>
+  </span>
   <div class="tabs grow" id="tabs"></div>
   <div id="status" class="pill gold"></div>
   <button class="ghost small hidden" style="color:var(--cream);border-color:rgba(255,255,255,.3)" id="out">Log out</button>
 </div></div>
 <div class="wrap" id="main"></div>
 <script src="/common.js?v=7"></script>
-<script src="/admin.js?v=8"></script>
+<script src="/admin.js?v=9"></script>
 </body>
 </html>

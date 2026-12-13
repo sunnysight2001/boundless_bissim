@@ -15,13 +15,41 @@ const store = require('./src/store');
 const PORT = Number(process.env.PORT || 3000);
 const app = express();
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '1mb' }));
+const jsonSmall = express.json({ limit: '1mb' });
+app.use((req, res, next) => (req.path === '/api/admin/restore' ? next() : jsonSmall(req, res, next)));
 app.use(cookieParser());
 
 const game = () => store.get();
-store.load();
+const loading = store.load();
 // Games saved by the v2 engine cannot continue under v3: start those players afresh (names, towns and passkeys kept).
-for (const t of store.get().teams || []) if (!t.state || !t.state.startSales) { t.state = E.initialState(E.buildTown(t.townId)); t.history = []; t.quarters = {}; t.film = null; }
+function upgradeRooms() {
+  for (const g of store.listRooms()) for (const t of g.teams || []) if (!t.state || !t.state.startSales) { t.state = E.initialState(E.buildTown(t.townId)); t.history = []; t.quarters = {}; t.film = null; store.save(g.roomInfo.id); }
+}
+if (!store.usingDatabase) upgradeRooms();
+const ready = Promise.resolve(loading).then(() => { if (store.usingDatabase) upgradeRooms(); });
+
+// ----------------------------------------------------------------------------- rooms
+// Every request runs inside one room. The facilitator console works in the room chosen in its room menu
+// (cookie bt_room); a player works in the room their passkey belongs to.
+const firstRoomId = () => store.listRooms()[0].roomInfo.id;
+function roomFor(req) {
+  const ss = store.getSessions();
+  const a = req.cookies.bt_admin && ss[req.cookies.bt_admin], t = req.cookies.bt_team && ss[req.cookies.bt_team];
+  const isAdmin = a && a.kind === 'admin';
+  const teamRoom = t && t.kind === 'team' && store.hasRoom(t.roomId) ? t.roomId : null;
+  const adminRoom = () => (req.cookies.bt_room && store.hasRoom(req.cookies.bt_room) ? req.cookies.bt_room : firstRoomId());
+  if (req.path.startsWith('/api/admin')) return adminRoom();
+  if (isAdmin) {
+    // Report, film and profile links that name a player come from the console: use the console's room.
+    const parts = req.path.split('/').filter(Boolean);
+    const namesPlayer = (parts[1] === 'report' && parts.length >= 4) || (['film', 'profile'].includes(parts[1]) && parts.length >= 3);
+    if (namesPlayer || !teamRoom) return adminRoom();
+  }
+  return teamRoom || firstRoomId();
+}
+app.use((req, res, next) => store.runInRoom(roomFor(req), next));
+function selectRoom(res, req, roomId) { res.cookie('bt_room', roomId, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 1000 * 60 * 60 * 24 * 30 }); }
+const roomSummary = g => ({ id: g.roomInfo.id, name: g.roomInfo.name, createdAt: g.roomInfo.createdAt, players: g.teams.filter(t => !t.revoked).length, quarter: g.quarter, phase: g.phase });
 const AUDIO_DIR = path.join(store.DATA_DIR, 'audio');
 fs.mkdirSync(AUDIO_DIR, { recursive: true });
 
@@ -38,19 +66,21 @@ function adminPassword() {
   return fs.readFileSync(f, 'utf8').trim();
 }
 adminPassword();
-function newPasskey() { let k; do { k = `COCOA-${randomCode(4)}`; } while (game().teams.some(t => t.passkey === k)); return k; }
+function newPasskey() { let k; do { k = `COCOA-${randomCode(4)}`; } while (store.listRooms().some(g => g.teams.some(t => t.passkey === k))); return k; }
 
 // ----------------------------------------------------------------------------- sessions
 function createSession(req, res, data) {
   const token = crypto.randomBytes(24).toString('hex');
-  game().sessions[token] = { ...data, createdAt: Date.now() };
-  store.save();
+  store.getSessions()[token] = { ...data, ...(data.kind === 'team' ? { roomId: game().roomInfo.id } : {}), createdAt: Date.now() };
+  store.saveSessions();
   res.cookie(data.kind === 'admin' ? 'bt_admin' : 'bt_team', token, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 1000 * 60 * 60 * 24 * 5 });
 }
 function sessionFrom(req, kind) {
   const token = req.cookies[kind === 'admin' ? 'bt_admin' : 'bt_team'];
-  const s = token && game().sessions[token];
-  return s && s.kind === kind ? s : null;
+  const s = token && store.getSessions()[token];
+  if (!s || s.kind !== kind) return null;
+  if (kind === 'team' && s.roomId !== game().roomInfo.id) return null; // a player only ever acts in their own room
+  return s;
 }
 function requireAdmin(req, res, next) { if (!sessionFrom(req, 'admin')) return res.status(401).json({ error: 'Admin login required.' }); next(); }
 function requireTeam(req, res, next) {
@@ -179,6 +209,13 @@ function cleanDecision(d) {
 app.use('/img', express.static(path.join(__dirname, 'public', 'img'), { maxAge: '1d' }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/audio', express.static(AUDIO_DIR, { maxAge: '7d' }));
+app.get('/audio/:name', wrap(async (req, res) => {
+  if (!/^[0-9a-f]{16}\.mp3$/.test(req.params.name)) return res.status(404).end();
+  const buf = await store.loadAudio(req.params.name);
+  if (!buf) return res.status(404).end();
+  fs.mkdirSync(AUDIO_DIR, { recursive: true }); fs.writeFileSync(path.join(AUDIO_DIR, req.params.name), buf);
+  res.setHeader('cache-control', 'public, max-age=604800'); res.type('audio/mpeg').send(buf);
+}));
 app.get('/api/meta', (req, res) => res.json({
   gameName: game().settings.gameName, engineVersion: C.ENGINE_VERSION, activities: C.ACTIVITIES, products: C.PRODUCTS, mixes: C.MIXES,
   skus: C.SKUS, customerActs: C.CUSTOMER_ACTS, digitalLevels: C.DIGITAL_LEVELS, hoSupport: C.HO_SUPPORT, hoMinJump: C.HO_MIN_JUMP, targetBands: C.TARGET_BANDS.map(b => ({ ...b, max: b.max === Infinity ? null : b.max })), targetMax: C.TARGET_MAX,
@@ -193,14 +230,18 @@ app.post('/api/login', (req, res) => {
   const passkey = String(req.body.passkey || '').trim().toUpperCase();
   const name = String(req.body.name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
   if (!name) return res.status(400).json({ error: 'Enter your name.' });
-  const team = game().teams.find(t => t.passkey === passkey && !t.revoked);
-  if (!team) return res.status(401).json({ error: 'That passkey is not valid. Check it with your facilitator.' });
-  if (!team.members.some(m => m.name.toLowerCase() === name.toLowerCase())) team.members.push({ name, joinedAt: new Date().toISOString() });
-  createSession(req, res, { kind: 'team', teamId: team.id, member: name });
-  store.audit(`${team.name}/${name}`, 'login', '');
+  const g = store.listRooms().find(r => r.teams.some(t => t.passkey === passkey && !t.revoked));
+  if (!g) return res.status(401).json({ error: 'That passkey is not valid. Check it with your facilitator.' });
+  store.runInRoom(g.roomInfo.id, () => {
+    const team = game().teams.find(t => t.passkey === passkey && !t.revoked);
+    if (!team.members.some(m => m.name.toLowerCase() === name.toLowerCase())) team.members.push({ name, joinedAt: new Date().toISOString() });
+    createSession(req, res, { kind: 'team', teamId: team.id, member: name });
+    store.audit(`${team.name}/${name}`, 'login', '');
+    store.save();
+  });
   res.json({ ok: true });
 });
-app.post('/api/logout', (req, res) => { const t = req.cookies.bt_team; if (t) delete game().sessions[t]; res.clearCookie('bt_team'); store.save(); res.json({ ok: true }); });
+app.post('/api/logout', (req, res) => { const t = req.cookies.bt_team; if (t) delete store.getSessions()[t]; res.clearCookie('bt_team'); store.saveSessions(); res.json({ ok: true }); });
 app.get('/api/me', requireTeam, (req, res) => { const v = teamView(req.team); const cur = game().quarter ? tq(req.team, game().quarter) : null; v.draft = cur ? ((cur.proposals || []).filter(p => p.by === req.member).slice(-1)[0] || {}).decision || null : null; res.json({ ...v, me: req.member }); });
 // Budget preview for a target (the player screen shows it live as the slider moves).
 app.get('/api/budget', requireTeam, (req, res) => { const t = Number(req.query.target) || 0; res.json({ budget: E.budgetOf(req.team.state, t), jump: E.jumpOf(req.team.state, t), credible: req.team.state.credible !== false }); });
@@ -328,9 +369,11 @@ app.post('/api/admin/login', (req, res) => {
   const pw = String(req.body.password || '');
   const ok = pw.length && crypto.timingSafeEqual(crypto.createHash('sha256').update(pw).digest(), crypto.createHash('sha256').update(adminPassword()).digest());
   if (!ok) return res.status(401).json({ error: 'Wrong password.' });
-  createSession(req, res, { kind: 'admin' }); store.audit('admin', 'login', ''); res.json({ ok: true });
+  createSession(req, res, { kind: 'admin' });
+  if (!(req.cookies.bt_room && store.hasRoom(req.cookies.bt_room))) selectRoom(res, req, game().roomInfo.id);
+  store.audit('admin', 'login', ''); res.json({ ok: true });
 });
-app.post('/api/admin/logout', (req, res) => { const t = req.cookies.bt_admin; if (t) delete game().sessions[t]; res.clearCookie('bt_admin'); store.save(); res.json({ ok: true }); });
+app.post('/api/admin/logout', (req, res) => { const t = req.cookies.bt_admin; if (t) delete store.getSessions()[t]; res.clearCookie('bt_admin'); store.saveSessions(); res.json({ ok: true }); });
 
 function settingsView(s) {
   const { claudeKey, sarvamKey, ...rest } = s;
@@ -352,6 +395,7 @@ app.get('/api/admin/state', requireAdmin, (req, res) => {
       };
     }),
     room: g.room, roomFilm: g.roomFilm, leaderboard: leaderboard(),
+    roomInfo: g.roomInfo, rooms: store.listRooms().map(roomSummary), storage: store.usingDatabase ? 'database' : 'files',
     audit: g.audit.slice(-60).reverse(),
   });
 });
@@ -623,15 +667,80 @@ app.post('/api/admin/reset', requireAdmin, (req, res) => {
   const keepTeams = !!req.body.keepTeams; const old = game().teams;
   store.reset(true);
   if (keepTeams) for (const t of old) { const n = { id: t.id, name: t.name, passkey: t.passkey, townId: t.townId, members: [], quarters: {}, history: [], film: null }; n.state = E.initialState(townOf(n)); game().teams.push(n); }
-  for (const [k, v] of Object.entries(game().sessions)) if (v.kind === 'team') delete game().sessions[k];
-  store.saveNow(); res.json({ ok: true });
+  const ss = store.getSessions(), here = game().roomInfo.id;
+  for (const [k, v] of Object.entries(ss)) if (v.kind === 'team' && v.roomId === here) delete ss[k];
+  store.saveSessions(); store.saveNow(); res.json({ ok: true });
 });
 app.get('/api/admin/export', requireAdmin, (req, res) => {
   const g = game(); const { sessions, settings, ...rest } = g;
-  res.setHeader('content-disposition', 'attachment; filename="boundless-game.json"'); res.json({ ...rest, settings: settingsView(settings) });
+  res.setHeader('content-disposition', `attachment; filename="boundless-${fileSafe(g.roomInfo.name)}.json"`); res.json({ ...rest, settings: settingsView(settings) });
+});
+const fileSafe = x => String(x).replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'room';
+
+// ----------------------------------------------------------------------------- rooms (facilitator)
+app.get('/api/admin/rooms', requireAdmin, (req, res) => res.json({ current: game().roomInfo.id, rooms: store.listRooms().map(roomSummary) }));
+app.post('/api/admin/rooms', requireAdmin, (req, res) => {
+  const name = String(req.body.name || '').trim();
+  if (!name) return res.status(400).json({ error: 'Give the room a name, for example "Room B – Hall 2".' });
+  if (store.listRooms().length >= 20) return res.status(409).json({ error: 'There are already 20 rooms on this server.' });
+  const g = store.createRoom(name, game()); // keys and voice settings are copied from the room you are in
+  selectRoom(res, req, g.roomInfo.id);
+  store.runInRoom(g.roomInfo.id, () => store.audit('admin', 'room created', g.roomInfo.name));
+  res.json({ ok: true, room: roomSummary(g) });
+});
+app.post('/api/admin/rooms/select', requireAdmin, (req, res) => {
+  const id = String(req.body.roomId || '');
+  if (!store.hasRoom(id)) return res.status(404).json({ error: 'Room not found.' });
+  selectRoom(res, req, id); res.json({ ok: true });
+});
+app.post('/api/admin/rooms/rename', requireAdmin, (req, res) => {
+  const name = String(req.body.name || '').trim().slice(0, 60);
+  if (!name) return res.status(400).json({ error: 'Enter a room name.' });
+  game().roomInfo.name = name; store.audit('admin', 'room renamed', name); store.save(); res.json({ ok: true });
+});
+app.delete('/api/admin/rooms/:id', requireAdmin, (req, res) => {
+  const g = store.get(req.params.id);
+  if (!store.hasRoom(req.params.id)) return res.status(404).json({ error: 'Room not found.' });
+  if (store.listRooms().length < 2) return res.status(409).json({ error: 'This is the only room. Reset it instead.' });
+  if (g.quarter > 0) return res.status(409).json({ error: 'This room has played quarters. Export it first, then reset it before deleting.' });
+  store.deleteRoom(req.params.id);
+  if (req.cookies.bt_room === req.params.id) selectRoom(res, req, firstRoomId());
+  res.json({ ok: true });
+});
+// Backup of every room in one file (API keys are left out). Restore puts rooms back by id.
+app.get('/api/admin/backup', requireAdmin, (req, res) => {
+  const blank = s => ({ ...s, claudeKey: '', sarvamKey: '' });
+  const out = { kind: 'boundless-backup', version: 2, at: new Date().toISOString(), rooms: store.listRooms().map(g => ({ ...g, settings: blank(g.settings) })) };
+  res.setHeader('content-disposition', `attachment; filename="boundless-backup-${out.at.slice(0, 10)}.json"`); res.json(out);
+});
+app.post('/api/admin/restore', requireAdmin, express.json({ limit: '50mb' }), (req, res) => {
+  const b = req.body || {};
+  if (b.confirm !== 'RESTORE') return res.status(400).json({ error: 'Type RESTORE to confirm.' });
+  const bk = b.backup || {};
+  if (bk.kind !== 'boundless-backup' || !Array.isArray(bk.rooms) || bk.rooms.some(g => !g || !g.roomInfo || !g.roomInfo.id || !Array.isArray(g.teams)))
+    return res.status(400).json({ error: 'That file is not a BOUNDLESS v2 backup.' });
+  // A passkey must not end up in two rooms.
+  const incoming = new Set(bk.rooms.map(g => g.roomInfo.id)); const seen = new Map();
+  for (const g of store.listRooms()) if (!incoming.has(g.roomInfo.id)) for (const t of g.teams) seen.set(t.passkey, g.roomInfo.name);
+  for (const g of bk.rooms) for (const t of g.teams) {
+    if (seen.has(t.passkey)) return res.status(409).json({ error: `Passkey ${t.passkey} is used in two rooms (${seen.get(t.passkey)} and ${g.roomInfo.name}).` });
+    seen.set(t.passkey, g.roomInfo.name);
+  }
+  for (const g of bk.rooms) {
+    const old = store.hasRoom(g.roomInfo.id) ? store.get(g.roomInfo.id).settings : {};
+    const settings = { ...g.settings, claudeKey: (g.settings || {}).claudeKey || old.claudeKey || '', sarvamKey: (g.settings || {}).sarvamKey || old.sarvamKey || '' };
+    store.putRoom(g.roomInfo.id, { ...g, settings });
+  }
+  store.audit('admin', 'restore', `${bk.rooms.length} room(s)`);
+  res.json({ ok: true, rooms: bk.rooms.length });
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
-if (require.main === module) app.listen(PORT, () => console.log(`BOUNDLESS v2 running on http://localhost:${PORT}  (admin: /admin.html)`));
-module.exports = { app, store };
+if (require.main === module) {
+  ready.then(() => app.listen(PORT, () => console.log(`BOUNDLESS v2 running on http://localhost:${PORT}  (admin: /admin.html)`)))
+    .catch(e => { console.error('Could not load the saved games:', e.message); process.exit(1); });
+  // Render sends SIGTERM before it restarts or spins down a service: write everything first.
+  for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { store.close().finally(() => process.exit(0)); });
+}
+module.exports = { app, store, ready };

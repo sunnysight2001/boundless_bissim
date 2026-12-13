@@ -20,6 +20,10 @@ async function speak(settings, text, dir) {
   const hash = crypto.createHash('sha1').update(JSON.stringify(body)).digest('hex').slice(0, 16);
   const file = path.join(dir, `${hash}.mp3`);
   if (fs.existsSync(file)) return path.basename(file);
+  // With a database, clips are kept there too (a free host's disk is wiped on restart): reuse a saved clip.
+  const store = require('./store');
+  const saved = await store.loadAudio(path.basename(file)).catch(() => null);
+  if (saved) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, saved); return path.basename(file); }
   const res = await fetch('https://api.sarvam.ai/text-to-speech', {
     method: 'POST', headers: { 'api-subscription-key': key, 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
@@ -28,7 +32,9 @@ async function speak(settings, text, dir) {
   const b64 = (out.audios || [])[0];
   if (!b64) throw new Error('Sarvam returned no audio.');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(file, Buffer.from(b64, 'base64'));
+  const buf = Buffer.from(b64, 'base64');
+  fs.writeFileSync(file, buf);
+  await require('./store').saveAudio(path.basename(file), buf).catch(e => console.error('Could not keep the clip in the database:', e.message));
   return path.basename(file);
 }
 

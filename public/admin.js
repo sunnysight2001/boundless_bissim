@@ -6,11 +6,26 @@ async function load() {
   try { S = await api('GET', '/api/admin/state'); } catch (e) { if (e.status === 401) return loginView(); toast(e.message, true); return; }
   META = META || await api('GET', '/api/meta');
   $('#out').classList.remove('hidden');
+  renderRoomMenu();
   $('#status').textContent = S.quarter ? `Q${S.quarter} · ${PHASE[S.phase]}` : 'Setup';
   if (!editing) render();
 }
 setInterval(() => { if (S && !editing && document.visibilityState === 'visible') load(); }, 5000);
 $('#out').onclick = async () => { await api('POST', '/api/admin/logout'); location.reload(); };
+
+// Rooms: each room is a separate game on the same server, with its own players, passkeys and scores.
+function renderRoomMenu() {
+  $('#roombox').classList.remove('hidden');
+  const sel = $('#room');
+  if (document.activeElement !== sel) sel.replaceChildren(...S.rooms.map(r => h('option', { value: r.id, selected: r.id === S.roomInfo.id }, `${r.name} · ${r.quarter ? `Q${r.quarter}` : 'setup'} · ${r.players} players`)));
+  document.title = `BOUNDLESS – ${S.roomInfo.name}`;
+}
+$('#room').onchange = async e => { try { await api('POST', '/api/admin/rooms/select', { roomId: e.target.value }); editing = false; await load(); toast(`Now working in ${S.roomInfo.name}`); } catch (err) { toast(err.message, true); } };
+$('#newroom').onclick = async () => {
+  const name = prompt('Name the new room (for example "Room B – Hall 2"). It starts empty, with its own players and scores.');
+  if (!name) return;
+  try { await api('POST', '/api/admin/rooms', { name }); editing = false; await load(); toast(`Created ${name}. Add its players in the Players tab.`); } catch (err) { toast(err.message, true); }
+};
 const act = (label, fn, cls = 'gold') => h('button', { class: cls, onclick: async e => { const b = e.currentTarget; b.disabled = true; const t = b.textContent; b.textContent = '…working'; try { await fn(); } catch (err) { toast(err.message, true); } finally { b.disabled = false; b.textContent = t; load(); } } }, label);
 
 function loginView() {
@@ -201,9 +216,31 @@ function viewSettings(m) {
         const body = {}; for (const [k, el] of Object.entries(f)) body[k] = el.value;
         body.sarvamPace = Number(body.sarvamPace); await api('POST', '/api/admin/settings', body); editing = false; toast('Saved');
       })),
-      h('hr'), h('h3', {}, 'Data'), h('a', { class: 'btn ghost small', href: '/api/admin/export' }, '⬇ Export game data'),
-      h('p', { class: 'small muted' }, 'Reset clears all quarters. You can keep the teams and passkeys.'),
-      act('Reset game…', async () => { const c = prompt('Type RESET to clear all quarters'); if (c !== 'RESET') return; await api('POST', '/api/admin/reset', { confirm: 'RESET', keepTeams: confirm('Keep the teams and passkeys?') }); toast('Game reset'); }, 'danger small'))));
+      h('hr'), h('h3', {}, `Data – ${S.roomInfo.name}`), h('a', { class: 'btn ghost small', href: '/api/admin/export' }, '⬇ Export this room'),
+      h('p', { class: 'small muted' }, 'Reset clears all quarters in this room only. You can keep the teams and passkeys.'),
+      act('Reset this room…', async () => { const c = prompt(`Type RESET to clear all quarters in ${S.roomInfo.name}`); if (c !== 'RESET') return; await api('POST', '/api/admin/reset', { confirm: 'RESET', keepTeams: confirm('Keep the teams and passkeys?') }); toast('Room reset'); }, 'danger small')),
+    viewRooms()));
+}
+function viewRooms() {
+  const file = h('input', { type: 'file', accept: '.json,application/json' });
+  return h('div', { class: 'card' }, h('h3', {}, 'Rooms'),
+    h('p', { class: 'small muted' }, `Each room is a separate game with its own players, passkeys, quarters and leaderboard. A player's passkey takes them to their room. Saved in ${S.storage === 'database' ? 'the database (DATABASE_URL)' : 'files on this server'}.`),
+    h('table', { class: 't' }, S.rooms.map(r => h('tr', {}, h('td', {}, h('b', {}, r.name), r.id === S.roomInfo.id ? h('span', { class: 'pill gold', style: { marginLeft: '6px' } }, 'open') : null),
+      h('td', { class: 'small' }, `${r.players} players · ${r.quarter ? `Q${r.quarter}` : 'not started'}`),
+      h('td', {}, r.id !== S.roomInfo.id && !r.quarter && S.rooms.length > 1 ? act('Delete', async () => { if (confirm(`Delete ${r.name}? Its players and passkeys go too.`)) await api('DELETE', `/api/admin/rooms/${r.id}`); }, 'danger small') : null)))),
+    h('div', { class: 'row', style: { marginTop: '10px' } },
+      act('Rename this room', async () => { const n = prompt('New name for this room', S.roomInfo.name); if (n) await api('POST', '/api/admin/rooms/rename', { name: n }); }, 'ghost small'),
+      act('+ New room', async () => { $('#newroom').click(); }, 'ghost small')),
+    h('hr'), h('h3', {}, 'Backup & restore (all rooms)'),
+    h('p', { class: 'small muted' }, 'Download a backup after each session. It holds every room, player, decision and report, but not your API keys. Restore puts the rooms in the file back; other rooms are left as they are.'),
+    h('a', { class: 'btn ghost small', href: '/api/admin/backup' }, '⬇ Download backup'),
+    h('div', { style: { marginTop: '10px' } }, file),
+    act('Restore from file…', async () => {
+      if (!file.files[0]) throw new Error('Choose a backup file first.');
+      const backup = JSON.parse(await file.files[0].text());
+      if (prompt(`Type RESTORE to put back ${(backup.rooms || []).length} room(s) from this file`) !== 'RESTORE') return;
+      const r = await api('POST', '/api/admin/restore', { confirm: 'RESTORE', backup }); toast(`Restored ${r.rooms} room(s)`);
+    }, 'ghost small'));
 }
 function viewLog(m) { m.append(h('div', { class: 'card' }, h('h3', {}, 'Recent activity'), h('table', { class: 't' }, S.audit.map(a => h('tr', {}, h('td', { class: 'small' }, new Date(a.ts).toLocaleTimeString()), h('td', {}, a.actor), h('td', {}, a.action), h('td', { class: 'small muted' }, a.detail)))))); }
 

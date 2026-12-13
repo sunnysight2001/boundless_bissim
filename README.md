@@ -16,6 +16,7 @@ npm install
 npm start                    # http://localhost:3000 – players at /, facilitator at /admin.html
 node scripts/demo.js 2       # rehearsal on :3100 with 4 teams and quarters 1–2 already played (admin password: demo-admin)
 npm test                     # bot calibration (fairness, sandbagging, overreach) + full end-to-end game
+npm run test:rooms           # two rooms on one server, restart, reset, backup and restore
 ```
 
 ## Settings (Render → Environment)
@@ -23,11 +24,36 @@ npm test                     # bot calibration (fairness, sandbagging, overreach
 | Variable | What it does |
 |---|---|
 | `ADMIN_PASSWORD` | Facilitator password. If missing, one is generated and printed in the log. |
-| `DATA_DIR` | Where the game and audio clips are saved, e.g. `/var/data` on a Render disk. |
+| `DATA_DIR` | Where the games and audio clips are saved, e.g. `/var/data` on a Render disk. |
+| `DATABASE_URL` | Optional Postgres connection string (for example a free Neon database). When set, every room and voice clip is saved there instead, so nothing is lost on a host whose disk is wiped. |
 | `ANTHROPIC_API_KEY` | Claude: judges big ideas and writes report narration. Without it, template text is used. |
 | `SARVAM_API_KEY` | Sarvam voice for reports and films. Without it, reports play with captions only. |
 
 Keys can also be typed into the console's Settings tab. Never paste them into chat or commit them.
+
+## Run it without paying for hosting
+
+Every room, player, decision, report, film and voice clip must survive restarts. Three ways to do that for free:
+
+1. **Laptop in the room.** Run `npm start` on the facilitator's laptop and let players join over the venue Wi-Fi or a phone
+   hotspot at `http://<laptop-ip>:3000`. Everything is saved in `data/`. Nothing to pay; the laptop must stay awake.
+2. **Render free plan + free Neon Postgres.** Render's free web service sleeps after 15 minutes without visitors (about a
+   minute to wake) and wipes its disk on every restart, deploy or sleep, so files alone are not safe there. Create a free
+   Neon database, copy its connection string, and add it in Render → Environment as `DATABASE_URL` (type it there, never in
+   chat). Also set `ADMIN_PASSWORD` there. All rooms and voice clips are then kept in Neon (free plan: 1 GB per project
+   when checked in Dec 2026, plenty for several workshops). Open the site a few minutes before the session so it is awake.
+3. **Any host plus backups.** In Settings → *Backup & restore*, download a backup after each session. It holds every room
+   (not your API keys) and can be restored on any server.
+
+The first start against an empty database copies any games already in `DATA_DIR` into it.
+
+## Two or more rooms on one server
+
+Use the room menu at the top of the facilitator console. **+ Room** creates a new, empty room; each room has its own players,
+passkeys, quarters, reports, films and race, and the rooms move at their own pace. Passkeys are unique across the server,
+so a player's passkey takes them straight to their room. Each facilitator picks their room in their own browser. Settings →
+*Rooms* renames or deletes a room (only rooms that have not started can be deleted); *Reset this room* clears only the room
+you are in. A new room copies the Claude and Sarvam settings of the room you were in.
 
 ## How a quarter runs (facilitator)
 
