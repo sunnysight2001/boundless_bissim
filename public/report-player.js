@@ -381,7 +381,7 @@ function raceScenes(rows, q) {
 // ----------------------------------------------------------------------------- playback
 function show(i) {
   clearTimeout(timer); audio.pause();
-  if (i >= SCENES.length) { playing = false; $('#pp').textContent = '▶'; finish(); return; }
+  if (i >= SCENES.length) { playing = false; $('#pp').textContent = '▶'; Music.end(); finish(); return; }
   idx = Math.max(0, i);
   const sc = SCENES[idx];
   sceneEl.replaceChildren(); const el = h('div', { class: 'scene' }); sceneEl.append(el); sc.build(el);
@@ -398,6 +398,7 @@ function show(i) {
     const total = chunks.reduce((a, c) => a + c.length, 0) || 1; let at = 0;
     chunks.forEach((c, k) => { if (k) capTimers.push(setTimeout(() => { cap.textContent = c; }, at * ms / total)); at += c.length; });
   };
+  Music.duck(!!sc.clip);
   if (sc.clip) {
     audio = new Audio(sc.clip); audio.onended = next;
     audio.onloadedmetadata = () => animate(audio.duration * 1000);
@@ -411,11 +412,13 @@ function capChunks(t) {
   if (cur.trim()) out.push(cur.trim()); return out;
 }
 const readTime = t => Math.max(6000, (t || '').split(/\s+/).length / 2.5 * 1000);
-function play() { playing = true; $('#pp').textContent = '⏸'; $('#start').classList.add('hidden'); if (idx < 0 || idx >= SCENES.length) show(0); else show(idx); }
-function pause() { capTimers.forEach(clearTimeout); playing = false; $('#pp').textContent = '▶'; clearTimeout(timer); audio.pause(); }
+function play() { Music.start(); playing = true; $('#pp').textContent = '⏸'; $('#start').classList.add('hidden'); if (idx < 0 || idx >= SCENES.length) show(0); else show(idx); }
+function pause() { Music.pause(); capTimers.forEach(clearTimeout); playing = false; $('#pp').textContent = '▶'; clearTimeout(timer); audio.pause(); }
 function finish() { if (recorder && recorder.state === 'recording') setTimeout(() => recorder.stop(), 1200); }
 $('#go').onclick = play; $('#pp').onclick = () => (playing ? pause() : play());
 $('#next').onclick = () => show(idx + 1); $('#prev').onclick = () => show(idx - 1);
+$('#mu').textContent = Music.on ? '♪ Music on' : '♪ Music off';
+$('#mu').onclick = () => { $('#mu').textContent = Music.toggle() ? '♪ Music on' : '♪ Music off'; };
 $('#cc').onclick = () => { captions = !captions; $('#cc').textContent = captions ? 'Captions on' : 'Captions off'; cap.classList.toggle('off', !captions); };
 $('#fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : stage.requestFullscreen());
 $('#back').onclick = () => { history.length > 1 ? history.back() : (location.href = TEAM || KIND.startsWith('room') ? '/admin.html' : '/play.html'); };

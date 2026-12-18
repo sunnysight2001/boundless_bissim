@@ -1,6 +1,6 @@
 // Player screen: the briefing, town / customer / product intelligence, the six-step quarter plan, the pulse, reports.
 let META, ME, D = null, step = 0, tab = 'quarter', lastKey = '', custFilter = 'all';
-const STEPS = ['Target', 'Customers', 'Products', 'Activities', 'Big idea', 'Review & lock'];
+const STEPS = ['Target', 'Customers', 'Products', 'Activities', 'People', 'Big idea', 'Review & lock'];
 const key = () => `bt3-draft-${ME.team.id}-${ME.quarter}`;
 const cust = id => ME.town.customers.find(c => c.id === id);
 const isActive = c => c.status !== 'prospect';
@@ -56,11 +56,11 @@ $('#out').onclick = async () => { await api('POST', '/api/logout'); location.hre
 
 function render() {
   $('#who').innerHTML = `<b>${esc(ME.me)}</b> · Area Business Manager, ${esc(ME.town.name)}`;
-  const tabs = [['quarter', ME.quarter ? `Quarter ${ME.quarter}` : 'Start'], ['brief', 'Briefing'], ['town', 'My town'], ['customers', 'Customers'], ['products', 'Products'], ['reports', `Reports${ME.reports.length ? ` (${ME.reports.length})` : ''}`]];
+  const tabs = [['quarter', ME.quarter ? `Quarter ${ME.quarter}` : 'Start'], ['brief', 'Briefing'], ['town', 'My town'], ['customers', 'Customers'], ['team', 'My team'], ['products', 'Products'], ['reports', `Reports${ME.reports.length ? ` (${ME.reports.length})` : ''}`]];
   if (ME.leaderboard) tabs.push(['board', 'The race']);
   $('#tabs').replaceChildren(...tabs.map(([id, t]) => h('button', { class: tab === id ? 'on' : '', onclick: () => { tab = id; render(); window.scrollTo(0, 0); } }, t)));
   const y = window.scrollY; const m = $('#main'); m.replaceChildren();
-  ({ quarter: viewQuarter, brief: viewBrief, town: viewTown, customers: viewCustomers, products: viewProducts, reports: viewReports, board: viewBoard })[tab](m);
+  ({ quarter: viewQuarter, brief: viewBrief, town: viewTown, customers: viewCustomers, team: viewTeam, products: viewProducts, reports: viewReports, board: viewBoard })[tab](m);
   window.scrollTo(0, y);
   updateLight();
 }
@@ -129,7 +129,15 @@ function viewTown(m) {
 }
 
 // ----------------------------------------------------------------------------- customers
-function relMeter(v, small) { const col = v >= 70 ? 'var(--good)' : v >= 45 ? 'var(--gold)' : v >= 25 ? 'var(--copper)' : 'var(--bad)'; return h('div', { class: `relm ${small ? 'sm' : ''}`, title: `Relationship ${v}/100` }, h('i', { style: { width: `${v}%`, background: col } }), h('span', {}, `❤ ${v}`)); }
+const REL_HELP = 'Relationship: how much the owner trusts us and likes doing business with us, from 0 to 100. It grows when we visit and run activities that suit the store, and falls when we ignore them. The stronger it is, the better every activity works there.';
+const relWord = v => (v >= 70 ? 'Strong' : v >= 45 ? 'Good' : v >= 25 ? 'Cooling' : 'Weak');
+function relMeter(v, small) {
+  const col = v >= 70 ? 'var(--good)' : v >= 45 ? 'var(--gold)' : v >= 25 ? 'var(--copper)' : 'var(--bad)';
+  return h('div', { class: `relwrap ${small ? 'sm' : ''}`, title: REL_HELP },
+    h('div', { class: 'rellabel' }, h('span', {}, '🤝 Relationship: ', h('b', {}, relWord(v))), h('span', { class: 'muted' }, `${v}/100`)),
+    h('div', { class: `relm ${small ? 'sm' : ''}` }, h('i', { style: { width: `${v}%`, background: col } })));
+}
+const relLegend = () => h('div', { class: 'small muted', style: { margin: '6px 0 10px' } }, h('b', {}, '🤝 Relationship meter: '), 'how much the owner trusts us, from 0 to 100. ', h('b', {}, 'Strong'), ' 70+ · ', h('b', {}, 'Good'), ' 45–69 · ', h('b', {}, 'Cooling'), ' 25–44 · ', h('b', {}, 'Weak'), ' below 25. Visits and activities that suit the store raise it; ignoring a customer lowers it. A strong relationship makes every activity work better there.');
 function custCard(c, opts = {}) {
   const badge = c.status === 'prospect' ? h('span', { class: 'pill gold badge' }, 'Prospect') : c.status === 'won' ? h('span', { class: 'pill good badge' }, 'Won ✓') : h('span', { class: 'pill teal badge' }, 'Customer');
   return h('div', { class: `cust ${opts.sel ? 'sel' : ''}`, onclick: opts.onclick || (() => custDetail(c)) },
@@ -166,7 +174,7 @@ function custDetail(c) {
 function viewCustomers(m) {
   m.append(h('div', { class: 'row' }, h('h1', { class: 'grow' }, 'My customers'),
     h('div', { class: 'mixbtns' }, [['all', 'All'], ['active', 'Buying from us'], ['prospect', 'Prospects']].map(([k, t]) => h('button', { class: custFilter === k ? 'on' : '', onclick: () => { custFilter = k; render(); } }, t)))));
-  m.append(h('p', { class: 'muted' }, 'Open any profile: footfall, what it buys, its competitor, and notes from the last visit. The owner’s words often hint at what its shoppers want.'));
+  m.append(h('p', { class: 'muted' }, 'Open any profile: footfall, what it buys, its competitor, and notes from the last visit. The owner’s words often hint at what its shoppers want.'), relLegend());
   const list = ME.town.customers.filter(c => custFilter === 'all' || (custFilter === 'active' ? isActive(c) : !isActive(c)));
   m.append(h('div', { class: 'grid g3' }, list.map(c => custCard(c))));
 }
@@ -206,7 +214,7 @@ function viewQuarter(m) {
   if (!ME.quarter) {
     m.append(h('div', { class: 'card hero' }, h('div', { class: 'eyebrow' }, 'Before the game starts'), h('h1', {}, `Welcome, ${ME.me}`),
       h('p', { class: 'lead' }, `You are the new Area Business Manager for ${ME.town.name}. Use this time to learn your market: the facilitator will open Quarter 1 soon.`),
-      h('div', { class: 'row' }, h('button', { class: 'gold', onclick: go('brief') }, 'Read my briefing'), h('button', { class: 'ghost', onclick: go('town') }, 'My town'), h('button', { class: 'ghost', onclick: go('customers') }, 'My customers'), h('button', { class: 'ghost', onclick: go('products') }, 'Products'))));
+      h('div', { class: 'row' }, h('button', { class: 'gold', onclick: go('brief') }, 'Read my briefing'), h('button', { class: 'ghost', onclick: go('town') }, 'My town'), h('button', { class: 'ghost', onclick: go('customers') }, 'My customers'), h('button', { class: 'ghost', onclick: go('team') }, 'My team'), h('button', { class: 'ghost', onclick: go('products') }, 'Products'))));
     return;
   }
   const phase = ME.phase;
@@ -293,14 +301,14 @@ function wizard(m) {
   const nav = h('div', { class: 'steps' }, STEPS.map((t, i) => h('button', { class: `${i === step ? 'on' : ''} ${doneStep(i) ? 'done' : ''}`, onclick: () => { step = i; render(); window.scrollTo(0, 0); } }, `${i + 1}. ${t}`)));
   const body = h('div');
   m.append(nav, body);
-  [stepTarget, stepCustomers, stepProducts, stepActivities, stepIdea, stepReview][step](body);
+  [stepTarget, stepCustomers, stepProducts, stepActivities, stepPeople, stepIdea, stepReview][step](body);
   const b = budget(D.target), sp = spent();
   m.append(h('div', { class: 'sticky-sum row' },
     step > 0 ? h('button', { class: 'ghost', onclick: () => { step--; render(); window.scrollTo(0, 0); } }, '← Back') : null,
     h('div', { class: 'grow small muted' }, `Target ${spct(D.target / 100)} (${bandOf(D.target).label}) · grow ${D.grow.length}, build ${D.build.length} · ${sp}/${b} coins${D.ho ? ' · HO support' : ''}`),
-    step < 5 ? h('button', { class: 'gold', onclick: () => { step++; render(); window.scrollTo(0, 0); } }, 'Next →') : null));
+    step < STEPS.length - 1 ? h('button', { class: 'gold', onclick: () => { step++; render(); window.scrollTo(0, 0); } }, 'Next →') : null));
 }
-function doneStep(i) { return [true, focus().length > 0, focus().length > 0 && focus().every(id => D.lead[id]), spent() > 0 && spent() <= budget(D.target), (D.idea || '').trim().length > 10, false][i]; }
+function doneStep(i) { return [true, focus().length > 0, focus().length > 0 && focus().every(id => D.lead[id]), spent() > 0 && spent() <= budget(D.target), !ME.field || D.people.moves.length > 0 || !!D.people.reward, (D.idea || '').trim().length > 10, false][i]; }
 
 // Think Big coach: the 2X path, the money on the table, and the ambition ladder so far.
 function thinkBigCard() {
@@ -355,7 +363,7 @@ function stepCustomers(b) {
     saveDraft(); render();
   };
   b.append(h('div', { class: 'card' }, h('h2', {}, '2. Prioritise your customers'), h('p', { class: 'muted' }, 'Choose up to 3 customers to GROW (they already buy from us) and up to 3 prospects to BUILD (new business). Customers you leave out get no attention this quarter, and they notice.'),
-    h('div', { class: 'row' }, h('span', { class: 'pill teal' }, `Grow: ${D.grow.length}/3`), h('span', { class: 'pill gold' }, `Build: ${D.build.length}/3`))));
+    h('div', { class: 'row' }, h('span', { class: 'pill teal' }, `Grow: ${D.grow.length}/3`), h('span', { class: 'pill gold' }, `Build: ${D.build.length}/3`)), relLegend()));
   if (ME.field) b.append(beatStrip());
   b.append(h('h3', { style: { marginTop: '14px' } }, '📈 Grow existing business'), h('div', { class: 'grid g3' }, ME.town.customers.filter(isActive).map(c => custCard(c, { sel: D.grow.includes(c.id) ? '✓ Grow' : null, onclick: () => toggle(c, 'grow') }))));
   b.append(h('h3', { style: { marginTop: '14px' } }, '🌱 Build new business'), h('div', { class: 'grid g3' }, ME.town.customers.filter(c => !isActive(c)).map(c => custCard(c, { sel: D.build.includes(c.id) ? '✓ Build' : null, onclick: () => toggle(c, 'build') }))));
@@ -401,46 +409,109 @@ function stepActivities(b) {
       h('div', { class: 'mixbtns' }, META.digitalLevels.map(l => h('button', { class: D.digital === l.level ? 'on' : '', onclick: () => { D.digital = l.level; saveDraft(); render(); } }, `${l.name}${l.coins ? ` · ${l.coins} coins` : ''}`)))),
     hoCard()));
   if (RM() && RM().perk === 'free') b.append(freeActCard(F));
-  if (ME.field) b.append(fieldTeamCard());
+  if (ME.field) b.append(h('p', { class: 'small muted', style: { marginTop: '14px' } }, '👥 Your field team’s moves are on the next step: People.'));
 }
 
 // ----------------------------------------------------------------------------- field team
-const LVL = { high: 'High', good: 'Good', developing: 'Developing', low: 'Low' };
-const loadOf = m => m.beat.filter(x => focus().includes(x.id)).length;
 function beatStrip() {
   return h('div', { class: 'card', style: { marginTop: '10px' } }, h('div', { class: 'small muted' }, `Your MRs’ beats. More than ${META.field.beatLoad} chosen customers on one beat overloads that MR; none leaves them idle.`),
     h('div', { class: 'row', style: { flexWrap: 'wrap', marginTop: '6px' } }, ME.field.mrs.map(m => { const n = loadOf(m);
       return h('span', { class: `pill ${n > META.field.beatLoad ? 'bad' : n === 0 ? '' : 'teal'}`, title: m.beat.map(x => x.name).join(', ') }, `${m.name.split(' ')[0]}: ${n} chosen${n > META.field.beatLoad ? ' · overloaded' : n === 0 ? ' · idle' : ''}`); })));
 }
-function fieldTeamCard() {
-  const P = D.people, F = META.field, has = (mr, act) => P.moves.some(x => x.mr === mr && x.act === act);
+// The player's own read of each MR on the Skill–Will matrix. The game never tells them; they judge from the file.
+const placeKey = () => `bt3-place-${ME.team.id}`;
+const PLACE = () => JSON.parse(localStorage.getItem(placeKey()) || '{}');
+const setPlace = (mr, qd) => { const p = PLACE(); if (qd) p[mr] = qd; else delete p[mr]; localStorage.setItem(placeKey(), JSON.stringify(p)); render(); };
+const QORDER = ['guide', 'delegate', 'direct', 'excite']; // top-left, top-right, bottom-left, bottom-right
+const initials = n => n.split(' ').map(x => x[0]).join('').slice(0, 2);
+// A photo if one is in public/img/team/<id>.jpg, otherwise the MR's initials.
+const avatar = (m, size = 54) => h('div', { class: 'av', style: { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.36)}px` } }, initials(m.name),
+  h('img', { src: `/img/team/${m.id.endsWith('-new') ? 'rohan-verma' : m.id}.jpg`, alt: '', onerror: e => e.target.remove() }));
+
+function matrixCard(editable) {
+  const Q = META.field.quadrants, place = PLACE(), mrs = ME.field.mrs;
+  const chip = m => h('span', { class: 'mxchip', onclick: () => mrDetail(m) }, avatar(m, 26), m.name.split(' ')[0]);
+  const cell = k => h('div', { class: `mxcell ${k}` }, h('b', {}, Q[k].name), h('div', { class: 'tiny muted' }, Q[k].when), h('div', { class: 'tiny' }, Q[k].style),
+    h('div', { class: 'row', style: { flexWrap: 'wrap', gap: '6px', marginTop: '6px' } }, mrs.filter(m => place[m.id] === k).map(chip)));
+  return h('div', { class: 'card', style: { marginTop: '14px' } },
+    h('h3', {}, '🧭 Your Skill–Will matrix'),
+    h('p', { class: 'small muted' }, 'Where would you place each MR, for the task that matters most this quarter: growing the stores on their beat? Read their file first. This is your judgement: the game does not tell you. Your report will show how each MR responded to what you did.'),
+    h('div', { class: 'mxwrap' }, h('div', { class: 'mxy' }, 'Will (motivation) →'), h('div', { class: 'mxgrid' }, QORDER.map(cell)), h('div', { class: 'mxx' }, 'Skill →')),
+    editable ? h('div', { class: 'grid g3', style: { marginTop: '10px' } }, mrs.map(m => h('div', { class: 'row small', style: { gap: '8px' } }, avatar(m, 30), h('b', {}, m.name.split(' ')[0]),
+      h('select', { onchange: e => setPlace(m.id, e.target.value) }, [['', '— place on the matrix —'], ...QORDER.map(k => [k, `${Q[k].name} (${Q[k].when.toLowerCase()})`])].map(([v, x]) => h('option', { value: v, selected: (place[m.id] || '') === v ? '' : null }, x)))))) : null);
+}
+
+function mrDetail(m) {
+  const P = m.profile, close = () => ov.remove();
+  const sec = (title, ...kids) => h('div', { class: 'card flat', style: { marginTop: '10px' } }, h('h3', {}, title), ...kids);
+  const ov = h('div', { class: 'modal', onclick: e => { if (e.target === ov) close(); } }, h('div', { class: 'box' },
+    h('button', { class: 'ghost small x', onclick: close }, '✕'),
+    h('div', { class: 'row', style: { gap: '16px', alignItems: 'center' } }, avatar(m, 84), h('div', { class: 'grow' }, h('div', { class: 'eyebrow' }, `Field rep (MR) · ${ME.town.name}`), h('h2', { style: { margin: '2px 0' } }, m.name),
+      h('div', { class: 'small' }, `In the team: ${P.tenure} · Before: ${P.before}`), m.atRisk ? h('span', { class: 'pill bad' }, 'A rival has made an offer') : null)),
+    h('div', { class: 'grid g4', style: { marginTop: '12px' } }, [['Calls', P.calls], ['Beat coverage', P.coverage], ['Product knowledge', P.knowledge], ['Merchandising', P.merch]].map(([l, x]) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'small', style: { fontWeight: 700, marginTop: '4px' } }, x)))),
+    h('div', { class: 'grid two-col' },
+      sec('🗺 Beat: the customers this MR covers', h('ul', { class: 'clean small' }, m.beat.map(x => { const c = cust(x.id); return h('li', {}, h('b', {}, x.name), c ? ` · ${c.typeLabel} · ${c.status === 'prospect' ? 'prospect' : `buys ${lakh(c.lastSales)} a quarter`} · relationship ${relWord(c.rel).toLowerCase()}` : ''); })),
+        m.lastGrowth != null ? h('div', { class: 'small muted' }, `Beat growth last quarter: ${spct(m.lastGrowth)}`) : null),
+      sec('💪 Strengths and gaps', h('div', { class: 'tiny muted' }, 'Strengths'), h('ul', { class: 'clean small' }, P.strengths.map(x => h('li', {}, x))), h('div', { class: 'tiny muted' }, 'Gaps'), h('ul', { class: 'clean small' }, P.gaps.map(x => h('li', {}, x))))),
+    h('div', { class: 'grid two-col' },
+      sec(`📋 Last performance review · ${P.review.when}`, h('div', { class: 'small' }, h('b', {}, 'Rating: '), P.review.rating), h('p', { class: 'small' }, P.review.text)),
+      sec(`💬 Last coaching conversation · ${P.coaching.when}`, h('p', { class: 'small' }, P.coaching.text))),
+    h('div', { class: 'grid two-col' },
+      sec('🌱 Their own development plan', h('p', { class: 'small', style: { fontStyle: 'italic' } }, P.plan)),
+      sec('📝 My notes', h('ul', { class: 'clean small' }, P.notes.map(x => h('li', {}, x)))))));
+  document.body.append(ov);
+}
+
+const loadOf = m => m.beat.filter(x => focus().includes(x.id)).length;
+function mrCard(m, opts = {}) {
+  const P = m.profile, n = loadOf(m);
+  return h('div', { class: 'card' },
+    h('div', { class: 'row', style: { gap: '12px' } }, avatar(m), h('div', { class: 'grow' }, h('b', {}, m.name), h('div', { class: 'tiny muted' }, `In the team: ${P.tenure}`))),
+    h('div', { class: 'small', style: { marginTop: '8px', fontStyle: 'italic' } }, `“${P.plan.replace(/^“|”$/g, '').split('. ')[0].replace(/\.$/, '')}.”`),
+    h('div', { class: 'tiny muted', style: { marginTop: '6px' } }, `Beat: ${m.beat.map(x => `${ME.quarter && focus().includes(x.id) ? '✓ ' : ''}${x.name}`).join(', ')}`),
+    ME.quarter ? h('div', { class: `pill ${n > META.field.beatLoad ? 'bad' : n ? 'teal' : ''}`, style: { marginTop: '6px' } }, `${n} of your chosen customers${n > META.field.beatLoad ? ': overloaded' : n === 0 ? ': idle' : ''}`) : null,
+    m.atRisk ? h('div', { class: 'pill bad', style: { marginTop: '6px' } }, 'A rival has made an offer') : null,
+    m.lastGrowth != null ? h('div', { class: 'tiny muted', style: { marginTop: '4px' } }, `Beat growth last quarter: ${spct(m.lastGrowth)}`) : null,
+    h('div', { style: { marginTop: '8px' } }, h('button', { class: 'ghost small', onclick: () => mrDetail(m) }, 'Open their file')),
+    opts.moves ? opts.moves(m) : null);
+}
+
+// Top tab: the team, from day one (including Round 1, before any quarter starts).
+function viewTeam(m) {
+  if (!ME.field) return m.append(h('p', { class: 'card' }, 'No field team in this game.'));
+  m.append(h('h1', {}, 'My team'), h('p', { class: 'muted' }, `Three field reps (MRs) cover ${ME.town.name} for you, each on a fixed beat of four customers. Open each file: their last review, the last coaching conversation, their own development plan and your notes. Then decide how you will lead each of them.`));
+  m.append(h('div', { class: 'grid teamgrid' }, ME.field.mrs.map(x => mrCard(x))));
+  m.append(matrixCard(true));
+  if (ME.field.left.length) m.append(h('p', { class: 'tiny muted' }, `Left the team: ${ME.field.left.map(x => `${x.name} (Q${x.leftQ})`).join(', ')}.`));
+}
+
+// Wizard step 5: people moves, guided by where the player placed each MR.
+function stepPeople(b) {
+  if (!ME.field) return b.append(h('p', { class: 'card' }, 'No field team in this game.'));
+  const P = D.people, F = META.field, has = (mr, act) => P.moves.some(x => x.mr === mr && x.act === act), place = PLACE();
   const toggle = (mr, act) => {
     if (has(mr, act)) P.moves = P.moves.filter(x => !(x.mr === mr && x.act === act));
-    else { if (P.moves.length >= F.maxMoves) return toast(`You have time for ${F.maxMoves} leadership moves a quarter. Remove one first.`, true);
+    else { if (P.moves.length >= F.maxMoves) return toast(`You have time for ${F.maxMoves} people moves a quarter. Remove one first.`, true);
       if (act === 'joint' && P.moves.filter(x => x.act === 'joint').length >= F.maxJoint) return toast(`At most ${F.maxJoint} extra joint field-work days a quarter.`, true);
       P.moves.push({ mr, act }); }
     saveDraft(); render();
   };
   const setReward = mr => { if (!ME.field.rewardOpen) return toast(`You have already rewarded an MR in ${ME.field.rewardHalf}.`, true); P.reward = P.reward === mr ? null : mr; saveDraft(); render(); };
-  return h('div', { class: 'card', style: { marginTop: '14px' } },
-    h('h3', {}, '👥 Your field team'),
-    h('p', { class: 'small muted' }, `You already spend one joint field-work day with every MR each quarter. On top of that you have time for ${F.maxMoves} leadership moves (at most ${F.maxJoint} extra joint days), and one reward each half-year (${ME.field.rewardHalf}: ${ME.field.rewardOpen ? 'available' : 'already used'}). Give each MR the support they actually need.`),
+  b.append(h('div', { class: 'card' }, h('h2', {}, '5. Lead your people'),
+    h('p', { class: 'muted' }, `You already spend one joint field-work day with every MR each quarter. On top of that you have time for ${F.maxMoves} people moves (at most ${F.maxJoint} extra joint days), and one reward each half-year (${ME.field.rewardHalf}: ${ME.field.rewardOpen ? 'available' : 'already used'}). Give each MR the support they actually need.`),
     ME.field.alert ? h('div', { class: 'pill bad', style: { margin: '6px 0' } }, `⚠ ${ME.field.alert.title}: ${ME.field.alert.text}`) : null,
-    h('div', { class: 'row small', style: { flexWrap: 'wrap', margin: '6px 0' } }, h('span', { class: 'pill gold' }, `Moves: ${P.moves.length}/${F.maxMoves}`), [...F.moves, F.reward].map(x => h('span', { class: 'tiny muted', title: x.what, style: { marginRight: '10px' } }, `${x.icon} ${x.name}: ${x.best}`))),
-    h('div', { class: 'grid g3' }, ME.field.mrs.map(m => { const n = loadOf(m);
-      return h('div', { class: 'card', style: { background: 'var(--panel2, transparent)' } },
-        h('b', {}, m.name), h('div', { class: 'tiny muted' }, `${m.label}${m.joinedQ ? ` · joined in Q${m.joinedQ}` : ''}`),
-        h('div', { class: 'small', style: { marginTop: '4px' } }, m.line),
-        h('div', { class: 'small', style: { marginTop: '4px' } }, `Skill: ${LVL[m.skill]} · Motivation: ${LVL[m.will]}`),
-        m.lastGrowth != null ? h('div', { class: 'tiny muted' }, `Beat growth last quarter: ${spct(m.lastGrowth)}`) : null,
-        h('div', { class: 'tiny muted', style: { marginTop: '4px' } }, `Beat: ${m.beat.map(x => `${focus().includes(x.id) ? '✓ ' : ''}${x.name}`).join(', ')}`),
-        h('div', { class: `pill ${n > F.beatLoad ? 'bad' : n ? 'teal' : ''}`, style: { marginTop: '4px' } }, `${n} of your chosen customers${n > F.beatLoad ? ': overloaded' : n === 0 ? ': idle' : ''}`),
-        m.atRisk ? h('div', { class: 'pill bad', style: { marginTop: '4px' } }, 'At risk of leaving') : null,
-        h('div', { class: 'mixbtns', style: { marginTop: '8px' } }, F.moves.map(x => h('button', { class: has(m.id, x.id) ? 'on' : '', title: `${x.what} ${x.best}`, onclick: () => toggle(m.id, x.id) }, `${has(m.id, x.id) ? '✓ ' : ''}${x.icon} ${x.name}`)),
-          h('button', { class: P.reward === m.id ? 'on' : '', disabled: !ME.field.rewardOpen, title: `${F.reward.what} ${F.reward.best}`, onclick: () => setReward(m.id) }, `${P.reward === m.id ? '✓ ' : ''}${F.reward.icon} Reward`)));
-    })),
-    ME.field.left.length ? h('p', { class: 'tiny muted' }, `Left the team: ${ME.field.left.map(x => `${x.name} (Q${x.leftQ})`).join(', ')}.`) : null);
+    h('div', { class: 'row small', style: { flexWrap: 'wrap', margin: '6px 0' } }, h('span', { class: 'pill gold' }, `Moves: ${P.moves.length}/${F.maxMoves}`)),
+    h('details', { class: 'small' }, h('summary', {}, 'What each move does'), h('ul', { class: 'clean small' }, [...F.moves, F.reward].map(x => h('li', {}, h('b', {}, `${x.icon} ${x.name}: `), `${x.what} ${x.best}`))))));
+  b.append(matrixCard(true));
+  b.append(h('div', { class: 'grid teamgrid', style: { marginTop: '14px' } }, ME.field.mrs.map(x => mrCard(x, { moves: m => {
+    const qd = place[m.id], fits = qd ? F.quadrants[qd].moves : [];
+    return h('div', { style: { marginTop: '10px' } },
+      h('div', { class: 'tiny muted' }, qd ? `You placed ${m.name.split(' ')[0]} in ${F.quadrants[qd].name}: ${F.quadrants[qd].style} ★ marks moves that usually fit there.` : 'Place this MR on the matrix above to see which moves usually fit.'),
+      h('div', { class: 'mixbtns', style: { marginTop: '6px' } }, F.moves.map(x => h('button', { class: has(m.id, x.id) ? 'on' : '', title: `${x.what} ${x.best}`, onclick: () => toggle(m.id, x.id) }, `${has(m.id, x.id) ? '✓ ' : ''}${x.icon} ${x.name}${fits.includes(x.id) ? ' ★' : ''}`)),
+        h('button', { class: P.reward === m.id ? 'on' : '', disabled: !ME.field.rewardOpen, title: `${F.reward.what} ${F.reward.best}`, onclick: () => setReward(m.id) }, `${P.reward === m.id ? '✓ ' : ''}${F.reward.icon} Reward`)));
+  } }))));
 }
+
 function hoCard() {
   const ok = hoOk(), fast = RM() && RM().perk === 'hofast';
   return h('div', { class: 'card' }, h('h3', {}, '🏢 Head Office support (optional, one per quarter)'),
@@ -453,7 +524,7 @@ function stepIdea(b) {
   const f = (k, label, ph, rows) => h('div', {}, label ? h('label', {}, label) : null, h('textarea', { maxlength: k === 'idea' ? 1500 : 400, placeholder: ph, style: { minHeight: rows }, oninput: e => { D[k] = e.target.value; saveDraft(); } }, D[k] || ''));
   const ODDS = [[25, 'Long shot'], [50, 'Even chance'], [75, 'Likely'], [90, 'Almost sure']];
   const num = (n, t, sub) => h('div', { class: 'row', style: { gap: '10px', alignItems: 'flex-start', marginTop: '14px' } }, h('div', { class: 'qnum' }, n), h('div', { class: 'grow' }, h('b', {}, t), h('div', { class: 'small muted' }, sub)));
-  b.append(h('div', { class: 'card' }, h('h2', {}, '5. Your big idea'),
+  b.append(h('div', { class: 'card' }, h('h2', {}, '6. Your big idea'),
     h('p', { class: 'muted' }, `One bold move that goes beyond routine and helps you hit your ${spct(D.target / 100)} target. Answer four simple questions. Your report will come back to each answer.`),
     num(1, 'What is your bold move?', 'The idea in one or two lines: where, for whom, and why now.'), f('idea', '', 'e.g. A late-night tasting stall at Brew & Books Café during exam week, with a reel contest for students.', '80px'),
     num(2, 'What needs to be done?', 'The steps, and which customers and activities in your plan carry it.'), f('ideaHow', '', 'e.g. Sampling and an event at the café, digital posts on student groups, Mini Moments on the counter.', '70px'),
@@ -481,10 +552,10 @@ function stepReview(b) {
   if (D.ho && !hoOk()) problems.push('Head Office support is not available for this target. Remove it on step 4.');
   if (focus().some(id => !META.customerActs.some(a => D.acts[a].includes(id)))) problems.push('A chosen customer gets no activity at all. It will notice. You can still lock.');
   if (ME.field && ME.field.mrs.some(m => loadOf(m) > META.field.beatLoad)) problems.push(`One MR has more than ${META.field.beatLoad} of your chosen customers: overloaded. You can still lock.`);
-  if (ME.field && !D.people.moves.length && !D.people.reward) problems.push('You have made no leadership moves for your field team (step 4). You can still lock.');
+  if (ME.field && !D.people.moves.length && !D.people.reward) problems.push('You have made no people moves for your field team (step 5). You can still lock.');
   if ((D.idea || '').trim().length < 12) problems.push('Your big idea is empty or very short. You can still lock, but it will add nothing.');
   else if (!(D.ideaHow || '').trim() || !(D.ideaCsf || '').trim() || D.ideaOdds == null) problems.push('Your big idea is missing what needs to be done, what must go right, or your odds. You can still lock.');
-  b.append(h('div', { class: 'card' }, h('h2', {}, '6. Review and lock'), summary(decision()),
+  b.append(h('div', { class: 'card' }, h('h2', {}, '7. Review and lock'), summary(decision()),
     h('p', { class: 'small muted' }, `Coins: ${spent()} of ${B}${B - spent() > 0 ? ` (${B - spent()} unspent stay in profit)` : ''}.`),
     problems.length ? h('div', { style: { marginTop: '10px' } }, problems.map(p => h('div', { class: 'pill bad', style: { margin: '3px 0' } }, p))) : null,
     h('div', { class: 'row', style: { marginTop: '16px' } },

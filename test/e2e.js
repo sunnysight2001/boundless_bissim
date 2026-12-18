@@ -58,7 +58,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
         assert(me.thinkBig && me.thinkBig.path.target > 0 && me.thinkBig.nudge && me.thinkBig.opps, 'think-big coach');
         const state = { customers: Object.fromEntries(me.town.customers.map(c => [c.id, { status: c.status, progress: c.progress, fatigue: c.fatigue, lastSales: c.lastSales, rel: c.rel }])), copied: me.copiedActivity ? [{ activity: me.copiedActivity, fromQ: q - 1 }] : [], ideaTypes: [], lastSales: me.lastSales, startSales: me.startSales, credible: me.credible };
         const plan = smartPlan(town, state, q, { target: Math.round(me.cumulative * 100) + 12, ho: false });
-        assert(me.field && me.field.mrs.length === 3 && me.field.mrs.every(m => m.beat.length === 4 && m.skill && m.will && m.skill.length < 12), 'field team: three MRs with fixed beats, levels not numbers');
+        assert(me.field && me.field.mrs.length === 3 && me.field.mrs.every(m => m.beat.length === 4 && m.skill === undefined && m.will === undefined && m.profile && m.profile.review && m.profile.plan && m.profile.notes.length), 'field team: three MRs with fixed beats and a profile, skill and will hidden');
         assert(q !== 3 || me.field.alert, 'Q3: the senior MR has a rival offer');
         const mr = me.field.mrs;
         plan.people = { moves: [{ mr: mr[0].id, act: 'coach' }, { mr: mr[1].id, act: 'review' }, { mr: mr[2].id, act: 'joint' }], reward: q === 2 || q === 3 ? mr[0].id : null };

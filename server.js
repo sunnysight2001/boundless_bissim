@@ -225,7 +225,7 @@ app.get('/api/meta', (req, res) => res.json({
   pulseMax: C.PULSE_MAX_MOVES, twoX: C.TWO_X, coinRupees: Math.round(C.COIN_VALUE * 100000), rmPerks: C.RM_PERKS, towns: C.TOWNS.map(t => ({ id: t.id, name: t.name, character: t.character, invites: t.invites, color: t.color })),
   rivals: C.RIVALS, ideaTypes: C.IDEA_TYPES, dimensions: E.DIMENSIONS,
   competencies: K.COMPETENCIES.map(c => ({ name: c.name, model: c.model, from: c.from, shape: c.shape })),
-  field: { moves: F.MOVES, reward: F.REWARD, maxMoves: F.MAX_MOVES, maxJoint: F.MAX_JOINT, beatLoad: F.BEAT_LOAD },
+  field: { moves: F.MOVES, quadrants: F.QUADRANTS, reward: F.REWARD, maxMoves: F.MAX_MOVES, maxJoint: F.MAX_JOINT, beatLoad: F.BEAT_LOAD },
 }));
 
 // ----------------------------------------------------------------------------- player
