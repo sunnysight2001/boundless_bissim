@@ -57,10 +57,13 @@ function nextAction() {
   }
   if (p === 'pulse') return [h('p', {}, `${S.teams.filter(t => t.pulse).length} of ${S.teams.length} teams have made their pulse choice.`), act('✓ Close the quarter and resolve', () => confirm('Close the quarter?') && api('POST', '/api/admin/quarter/resolve', {}))];
   if (p === 'review') {
-    const drafting = S.teams.some(t => !t.reports[q] || t.reports[q].status === 'drafting');
-    return [h('p', {}, drafting ? 'Claude is writing the reports…' : 'Check the reports in the Reports tab, then publish. Publishing creates the Sarvam voice (about a minute).'),
+    const all = S.teams.filter(t => !t.revoked && t.reports[q]), ready = all.filter(t => t.reports[q].status !== 'drafting'), drafting = ready.length < all.length;
+    const fromClaude = ready.filter(t => t.reports[q].source === 'claude').length;
+    const publish = async force => { const r = await api('POST', '/api/admin/quarter/publish', force ? { force: true } : {}); if (r.voiceErrors.length) toast('Published. Voice problems: ' + r.voiceErrors[0], true); else toast('Published'); };
+    return [h('p', {}, h('b', {}, `Reports ready: ${ready.length} of ${all.length}`), ready.length ? ` (${fromClaude} written by Claude, ${ready.length - fromClaude} template text)` : '', '. ',
+        drafting ? 'Claude is writing the rest. Usually about a minute.' : 'Check the reports in the Reports tab, then publish. Publishing creates the Sarvam voice (about a minute).'),
       act('↻ Re-run results (after an idea override)', () => api('POST', '/api/admin/quarter/resolve', { skipPulse: true }), 'ghost'),
-      act('📣 Publish reports to teams', async () => { const r = await api('POST', '/api/admin/quarter/publish', {}); if (r.voiceErrors.length) toast('Published. Voice problems: ' + r.voiceErrors[0], true); else toast('Published'); })];
+      drafting ? act('📣 Publish now (template text for the rest)', () => confirm(`${all.length - ready.length} report(s) are still being written. Publish now with the built-in text for those? You can ask Claude to rewrite them afterwards in the Reports tab.`) && publish(true), 'ghost') : act('📣 Publish reports to teams', () => publish(false))];
   }
   if (p === 'published') {
     const items = [h('div', { class: 'row' }, h('a', { class: 'btn teal', href: `/show.html?kind=room&q=${q}`, target: '_blank' }, '▶ Play the whole-room report'), h('a', { class: 'btn gold', href: `/composite.html?q=${q}`, target: '_blank' }, '📋 Composite report'), q < 4 ? act(`▶ Start Quarter ${q + 1}`, () => api('POST', '/api/admin/quarter/start', { minutes: Number($('#mins').value) || 0 })) : act('Go to Year & films', async () => { tab = 'year'; }, 'gold'), q < 4 ? minutes() : null)];

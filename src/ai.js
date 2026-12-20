@@ -8,7 +8,7 @@ const R = require('./reports');
 function claudeKey() { return process.env.ANTHROPIC_API_KEY || ''; }
 
 async function ask(settings, system, user, { model, maxTokens = 2000 } = {}) {
-  const client = new Anthropic({ apiKey: claudeKey(settings), timeout: 90000 });
+  const client = new Anthropic({ apiKey: claudeKey(settings), timeout: 40000, maxRetries: 1 })   // a slow call gives up in about 80 s and the template is used;
   const res = await client.messages.create({
     model: model || settings.claudeModel || 'claude-opus-5-5',
     max_tokens: maxTokens,

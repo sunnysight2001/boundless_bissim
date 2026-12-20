@@ -556,17 +556,19 @@ app.post('/api/admin/quarter/resolve', requireAdmin, wrap(async (req, res) => {
   draftAll(q).catch(e => console.error('draft', e));
 }));
 
-async function draftReport(t, q) {
+async function draftReport(t, q, auto = false) {
   const cur = tq(t, q);
   const facts = R.quarterFacts(t, q);
   facts.bigIdea && cur.idea && cur.idea.reach && (facts.bigIdea.reach = cur.idea.reach);
   const s = await AI.quarterScript(game().settings, facts);
+  // A report published early with template text ("Publish now") is kept; the facilitator can still ask Claude to rewrite it.
+  if (auto && cur.report && cur.report.status !== 'drafting') return;
   cur.report = { status: 'draft', headline: s.headline, scenes: s.scenes, clips: [], source: s.source, error: s.error || null };
   store.save();
 }
 async function draftAll(q) {
   const g = game();
-  await Promise.all(g.teams.filter(t => !t.revoked && t.history.some(h => h.q === q)).map(t => draftReport(t, q).catch(e => { tq(t, q).report = { status: 'draft', ...R.templateQuarterScript(R.quarterFacts(t, q)), clips: [], source: 'template', error: e.message }; })));
+  await Promise.all(g.teams.filter(t => !t.revoked && t.history.some(h => h.q === q)).map(t => draftReport(t, q, true).catch(e => { tq(t, q).report = { status: 'draft', ...R.templateQuarterScript(R.quarterFacts(t, q)), clips: [], source: 'template', error: e.message }; })));
   const rs = await AI.roomScript(g.settings, R.roomFacts(g, q));
   g.room[q] = { ...rs, status: 'draft' };
   store.save();
@@ -624,7 +626,11 @@ app.post('/api/admin/quarter/publish', requireAdmin, wrap(async (req, res) => {
   const g = game(); const q = g.quarter;
   if (g.phase !== 'review') throw new Error('Resolve the quarter first.');
   const teams = g.teams.filter(t => !t.revoked && t.history.some(h => h.q === q));
-  if (teams.some(t => !tq(t, q).report || tq(t, q).report.status === 'drafting')) throw new Error('Reports are still being written. Try again in a moment.');
+  const late = teams.filter(t => !tq(t, q).report || tq(t, q).report.status === 'drafting');
+  if (late.length && !req.body.force) throw new Error('Reports are still being written. Try again in a moment.');
+  // Publish now: teams whose report is still being written get the built-in text.
+  for (const t of late) tq(t, q).report = { status: 'draft', ...R.templateQuarterScript(R.quarterFacts(t, q)), clips: [], source: 'template', error: 'Published before Claude finished' };
+  if (late.length && !g.room[q]) g.room[q] = { ...R.templateRoom(R.roomFacts(g, q)), status: 'draft' };
   const errors = [];
   await Promise.all(teams.map(async t => {
     const rep = tq(t, q).report;

@@ -597,7 +597,7 @@ function viewReports(m) {
   m.append(h('h1', {}, 'My reports'));
   if (!ME.reports.length) m.append(h('p', { class: 'card' }, 'Reports appear here after each quarter.'));
   m.append(h('div', { class: 'grid g2' }, ME.reports.map(r => h('div', { class: 'card' }, h('span', { class: 'pill dark' }, `Quarter ${r.q}`), r.q === 2 ? h('span', { class: 'pill gold', style: { marginLeft: '6px' } }, '+ Market survey') : r.q === 3 ? h('span', { class: 'pill gold', style: { marginLeft: '6px' } }, '+ Look-back') : null,
-    h('h3', { style: { marginTop: '8px' } }, r.headline), h('div', { class: 'small muted' }, `Quarter score ${Math.round(r.score)}`), h('p'), h('a', { class: 'btn gold', href: `/show.html?kind=quarter&q=${r.q}` }, '▶ Watch and read')))));
+    h('h3', { style: { marginTop: '8px' } }, r.headline), h('div', { class: 'small muted' }, `Quarter score ${Math.round(r.score)}`), h('p'), h('div', { class: 'row', style: { gap: '8px' } }, h('a', { class: 'btn gold', href: `/show.html?kind=quarter&q=${r.q}` }, '▶ Watch and read'), h('a', { class: 'btn ghost', href: `/show.html?kind=quarter&q=${r.q}&print=1`, target: '_blank' }, '🖨 PDF'))))));
   if (ME.film) m.append(h('div', { class: 'card', style: { marginTop: '16px' } }, h('h2', {}, 'My year in review'), h('p', {}, ME.film.headline), h('div', { class: 'row' }, h('a', { class: 'btn gold', href: '/show.html?kind=film' }, '▶ Play my film'), h('a', { class: 'btn ghost', href: '/profile.html', target: '_blank' }, 'Open my Leader Profile'))));
 }
 function viewBoard(m) {

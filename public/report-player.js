@@ -442,6 +442,18 @@ $('#rec').onclick = async () => {
   } catch (e) { toast('Recording was cancelled or is not supported in this browser. Use Chrome or Edge.', true); }
 };
 
+// Print / Save PDF: build every section (they normally build as they scroll into view), open the narration, then print.
+async function printReport() {
+  const btn = $('#pdf'); btn.disabled = true; btn.textContent = 'Preparing the PDF…';
+  pause();
+  $$('.rsec', $('#below')).forEach(el => { if (el._build) { el._build(); el._build = null; } el.classList.add('in'); });
+  $$('details', $('#below')).forEach(d => { d.open = true; });
+  await new Promise(r => setTimeout(r, 1800));             // let the count-ups and charts settle
+  btn.disabled = false; btn.textContent = '🖨 Print / Save PDF';
+  window.print();
+}
+$('#pdf').onclick = printReport;
+
 // ----------------------------------------------------------------------------- below the stage: the report card
 // Each section builds when it scrolls into view, so its charts animate as the reader arrives.
 function belowQuarter(rep) {
@@ -517,7 +529,7 @@ function belowQuarter(rep) {
       h('tr', {}, ['Player', 'Town', 'Target', 'Delivered', 'Score', 'Customers', 'Lead products', 'What worked'].map(x => h('th', {}, x))),
       P.rows.map(r => h('tr', { class: r.me ? 'me' : '' }, h('td', {}, h('b', {}, r.name + (r.me ? ' (you)' : ''))), h('td', { class: 'small' }, r.town), h('td', {}, `${spct(r.target)} ${r.band}`), h('td', {}, h('span', { class: `pill ${r.met ? 'good' : 'bad'}` }, spct(r.achieved))), h('td', {}, Math.round(r.score)),
         h('td', { class: 'tiny' }, `Grow: ${r.grow.join(', ') || '—'}; Build: ${r.build.join(', ') || '—'}`), h('td', { class: 'tiny' }, r.leads.join(', ')), h('td', { class: 'tiny' }, r.worked || '—'))))),
-      P.lessons.length ? h('div', { style: { marginTop: '10px' } }, P.lessons.map(x => h('div', { class: 'coachbox', style: { marginTop: '6px' } }, '👀 ', x))) : null)) : null,
+      P.lessons.length ? h('div', { style: { marginTop: '10px' } }, P.lessons.map(x => h('div', { class: 'coachbox', style: { marginTop: '6px' } }, '👀 ', x))) : '')) : null,
     SV ? sec('📋 Market survey', 'Mid-year research from your town: where the market is going and where you stand.', el => el.append(
       h('div', { class: 'grid g6' }, [['Market size', lakh(SV.marketSize)], ['Market growth', spct(SV.marketGrowth)], ['Our share', pct(SV.ourShare)], ['Share at start', pct(SV.shareStart)]].map(([l, x]) => h('div', { class: 'kpi' }, h('div', { class: 'l' }, l), h('div', { class: 'v' }, x)))),
       h('div', { class: 'grid two-col', style: { marginTop: '12px' } },
@@ -538,7 +550,8 @@ function belowQuarter(rep) {
       h('div', { class: 'p', style: { backgroundImage: `url(${img(n.img)})` } }), h('div', { style: { padding: '10px 12px' } }, h('span', { class: `pill ${n.ok ? 'good' : 'bad'}` }, verdict(n)), h('div', { style: { fontWeight: 700, margin: '6px 0 2px' } }, n.title), h('div', { class: 'small' }, n.line))))))),
     sec('Read the narration', '', el => el.append(h('details', {}, h('summary', {}, 'Show the words of the video'), rep.scenes.map(p => h('p', {}, p)))), 'quiet'),
   ];
-  $('#below').append(hero, ...sections.filter(Boolean));
+  const pdfhead = h('div', { class: 'pdfhead' }, h('b', {}, 'BOUNDLESS · CACAO NATION'), h('span', {}, `${v.team} · ${v.town.name} · Quarter ${v.q} report`));
+  $('#below').append(pdfhead, hero, ...sections.filter(Boolean));
   const all = $$('.rsec', $('#below'));
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting && e.target._build) { e.target._build(); e.target._build = null; e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.15 });
   all.forEach(x => io.observe(x));
@@ -549,7 +562,7 @@ function belowQuarter(rep) {
   try {
     META = await api('GET', '/api/meta');
     const T = TEAM ? `/${TEAM}` : '';
-    if (KIND === 'quarter') { const rep = await api('GET', `/api/report/${Q}${T}`); SCENES = quarterScenes(rep); document.title = `${rep.visual.team} – Quarter ${Q}`; $('#startTitle').textContent = rep.headline; belowQuarter(rep); }
+    if (KIND === 'quarter') { const rep = await api('GET', `/api/report/${Q}${T}`); SCENES = quarterScenes(rep); document.title = `BOUNDLESS – ${rep.visual.team} – Quarter ${Q} report`; $('#startTitle').textContent = rep.headline; belowQuarter(rep); $('#pdf').classList.remove('hidden'); if (qs.get('print') === '1') setTimeout(printReport, 600); }
     if (KIND === 'film') { const f = await api('GET', `/api/film${T}`); SCENES = filmScenes(f); document.title = `${f.year.team} – Year in review`; $('#startTitle').textContent = `${f.year.team}: the year in review`; }
     if (KIND === 'room') { const r = await api('GET', `/api/admin/room/${Q}`); TEAMS_ORDER = r.teams.map(t => t.id); SCENES = roomScenes(r); document.title = `Whole room – Quarter ${Q}`; $('#startTitle').textContent = `Quarter ${Q}: the whole room`; }
     if (KIND === 'race') { const st = await api('GET', '/api/admin/state'); if (!st.leaderboard.some(r => r.score != null)) throw new Error('No quarter has been played yet.'); SCENES = raceScenes(st.leaderboard, st.quarter); document.title = 'BOUNDLESS – The race'; $('#startTitle').textContent = `The race after quarter ${st.quarter}`; }

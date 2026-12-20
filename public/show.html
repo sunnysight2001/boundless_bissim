@@ -75,6 +75,29 @@
   .ncard2 { border-radius: 14px; overflow: hidden; background: var(--cream); } .ncard2 .p { aspect-ratio: 16/8; background-size: cover; background-position: center; }
   .rsec.quiet { background: rgba(255,255,255,.85); } details summary { cursor: pointer; font-weight: 700; }
   @media (max-width: 700px) { .rhero { flex-direction: column; text-align: center; } }
+  /* Print / Save PDF: the full report card on A4, without the video player. */
+  .pdfhead { display: none; }
+  @media print {
+    @page { size: A4; margin: 12mm 11mm 14mm; }
+    html, body { background: #fff !important; }
+    * { animation: none !important; transition: none !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .stagewrap, .toast { display: none !important; }
+    .below { max-width: none; padding: 0; zoom: .78; }   /* the screen layout, scaled to A4 width */
+    .pdfhead { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid var(--gold); padding-bottom: 6px; margin-bottom: 10px; font-size: 11px; color: var(--ink-2); letter-spacing: .12em; text-transform: uppercase; font-weight: 700; }
+    .pdfhead b { color: var(--cocoa); letter-spacing: .2em; }
+    .rhero { background: var(--cocoa); border-radius: 14px; padding: 22px 26px; gap: 26px; break-inside: avoid; }
+    .rhero .ringbox { width: 170px; }
+    .rsec, .rsec.in { opacity: 1 !important; transform: none !important; box-shadow: none !important; border: 1px solid var(--line); break-inside: avoid; page-break-inside: avoid; margin-top: 10px; padding: 14px 16px; }
+    .rsec.long { break-inside: auto; page-break-inside: auto; }
+    .rsec h2 { break-after: avoid; font-size: 20px; }
+    .grid.two { grid-template-columns: 1fr 1fr; gap: 10px; } .grid.two > .rsec { margin-top: 10px; }
+    .grid.g3 { grid-template-columns: repeat(3, 1fr); } .lp { grid-template-columns: 300px 1fr; gap: 16px; }
+    svg { max-width: 100%; height: auto; }
+    [style*="overflow"] { overflow: visible !important; }
+    table.t { font-size: 11px; } table.t tr { break-inside: avoid; }
+    .ncard2 .p { aspect-ratio: 16/6; }
+    .rsec.quiet details > summary { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -85,12 +108,12 @@
   <div class="controls">
     <button id="back">← Back</button><button id="prev">⏮</button><button id="pp">⏸</button><button id="next">⏭</button>
     <button id="cc">Captions on</button><button id="mu">♪ Music on</button><button id="fs">⛶ Full screen</button><span class="grow"></span>
-    <button id="rec" class="gold hidden">⏺ Record video</button><span id="recnote" class="small" style="color:var(--cream)"></span>
+    <button id="pdf" class="gold hidden">🖨 Print / Save PDF</button><button id="rec" class="gold hidden">⏺ Record video</button><span id="recnote" class="small" style="color:var(--cream)"></span>
   </div>
 </div>
 <div class="below" id="below"></div>
 <script src="/common.js?v=7"></script>
 <script src="/music.js"></script>
-  <script src="/report-player.js?v=14"></script>
+  <script src="/report-player.js?v=15"></script>
 </body>
 </html>
