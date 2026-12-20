@@ -337,7 +337,7 @@ function stepTarget(b) {
   const paint = () => {
     const t = D.target, band = bandOf(t), aim = ME.startSales * (1 + t / 100), j = jumpFor(t);
     big.textContent = spct(t / 100); tgt.textContent = lakh(aim); jumpEl.textContent = spct(j); coinsEl.textContent = `${budget(t)} coins`;
-    bandBox.style.background = BAND_COLOR[band.id]; bandBox.replaceChildren(h('b', {}, band.label), ' ', band.line, t >= 25 ? h('div', { class: 'small', style: { marginTop: '4px' } }, '👏 Ambition noted. Now make sure your customers, products and activities can carry it.') : null);
+    bandBox.style.background = BAND_COLOR[band.id]; bandBox.replaceChildren(h('b', {}, band.label), ' ', band.line, t >= 25 ? h('div', { class: 'small', style: { marginTop: '4px' } }, '👏 Ambition noted. Now make sure your customers, products and activities can carry it.') : '');
     const goal = ME.startSales * 2; roadBar.style.width = pct(Math.min(1, aim / goal)); mark.style.left = pct(Math.min(1, ME.lastSalesExact / goal));
     road.textContent = `Road to 2X: today ${lakh(ME.lastSalesExact)} · this target takes you to ${lakh(aim)} · 2X is ${lakh(goal)} a quarter.`;
     hoNote.textContent = !ME.credible ? '🏢 Head Office support is not available this quarter (last target missed by more than 5%).' : j >= META.hoMinJump ? '🏢 This target qualifies for Head Office support (step 4).' : `🏢 Head Office backs plans that promise at least +${Math.round(META.hoMinJump * 100)}% over last quarter.`;
